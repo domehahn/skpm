@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"github.com/domehahn/sklib/spec"
 	"os"
 
 	"github.com/domehahn/skpm/v2/internal/cache"
@@ -93,7 +94,10 @@ Pass one or more skill names to fetch only those skills.`,
 					sem <- struct{}{}
 					defer func() { <-sem }()
 
-					if sl.SHA256 != "" && c.Has(sl.SHA256) {
+					if err := spec.ValidateSHA256(sl.SHA256); err != nil {
+						return fmt.Errorf("%s@%s: lockfile entry has no usable sha256 pin: %w", sl.Name, sl.Version, err)
+					}
+					if c.Has(sl.SHA256) {
 						log.Debug().Str("skill", sl.Name).Msg("already cached")
 						results[i] = fetchResult{name: sl.Name, fromCache: true}
 						return nil

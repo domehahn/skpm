@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -14,6 +15,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/domehahn/sklib/spec"
+	"github.com/domehahn/skpm/v2/internal/admission"
 	"github.com/domehahn/skpm/v2/internal/archive"
 	"github.com/domehahn/skpm/v2/internal/cache"
 	"github.com/domehahn/skpm/v2/internal/httpclient"
@@ -27,11 +30,14 @@ import (
 var sharedHTTPClient = httpclient.New()
 
 type Options struct {
-	DryRun              bool
-	Concurrency         int
-	WorkDir             string
-	LockfileDigest      string
-	AdmissionDecisionID string
+	DryRun         bool
+	Concurrency    int
+	WorkDir        string
+	decisions      map[string]string
+	LockfileDigest string
+	// Admission decides, per locked skill, whether it may be materialized. It is mandatory: Install refuses to run without it, and all
+	// skills are admitted before the first byte is extracted. Use admission.NewDevBypass for the explicit (non-production) bypass.
+	Admission admission.Admitter
 }
 
 type Result struct {
@@ -75,6 +81,29 @@ func (ins *Installer) Install(ctx context.Context, lf *lockfile.LockFile, opts O
 	if opts.Concurrency <= 0 {
 		opts.Concurrency = 4
 	}
+
+	if opts.Admission == nil {
+		return nil, fmt.Errorf("install refused: no admission gate configured (admission is mandatory)")
+	}
+	if err := ValidatePins(lf); err != nil {
+		return nil, err
+	}
+	decisions := make(map[string]string, len(lf.Skills))
+	for _, sl := range lf.Skills {
+		adm, err := opts.Admission.Admit(ctx, SubjectOf(sl))
+		if err != nil {
+			var refused *admission.RefusedError
+			if errors.As(err, &refused) && refused.Revoked {
+				ins.cache.Remove(sl.SHA256) // never serve a revoked artifact from the cache again
+			}
+			return nil, fmt.Errorf("admission failed, nothing was installed: %w", err)
+		}
+		if adm == nil {
+			return nil, fmt.Errorf("admission failed for %s@%s: gate returned no decision", sl.Name, sl.Version)
+		}
+		decisions[sl.Name] = adm.DecisionID
+	}
+	opts.decisions = decisions
 
 	result := &Result{}
 	g, ctx := errgroup.WithContext(ctx)
@@ -128,7 +157,7 @@ func (ins *Installer) installOne(ctx context.Context, sl lockfile.SkillLock, opt
 			Registry:            sl.Source,
 			InstalledPath:       absTarget,
 			LockfileDigest:      opts.LockfileDigest,
-			AdmissionDecisionID: opts.AdmissionDecisionID,
+			AdmissionDecisionID: opts.decisions[sl.Name],
 			Name:                sl.Name,
 			Version:             sl.Version,
 			ArtifactDigest:      artDigest,
@@ -288,4 +317,19 @@ func (u *httpRegistry) Download(ctx context.Context, artifact *registry.Resolved
 	}
 	_, err = httpclient.CopyLimited(dest, resp.Body)
 	return err
+}
+
+// SubjectOf is the admission subject for a locked skill.
+func SubjectOf(sl lockfile.SkillLock) admission.Subject {
+	return admission.Subject{Namespace: sl.Namespace, Name: sl.Name, Version: sl.Version, Source: sl.Source, Digest: sl.SHA256}
+}
+
+// ValidatePins refuses a lockfile with a skill that carries no valid lowercase hex sha256 pin.
+func ValidatePins(lf *lockfile.LockFile) error {
+	for _, sl := range lf.Skills {
+		if err := spec.ValidateSHA256(sl.SHA256); err != nil {
+			return fmt.Errorf("lockfile entry %s@%s has no usable digest pin: %v", sl.Name, sl.Version, err)
+		}
+	}
+	return nil
 }

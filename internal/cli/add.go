@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/domehahn/skpm/v2/internal/admission"
 	"github.com/domehahn/skpm/v2/internal/archive"
 	"github.com/domehahn/skpm/v2/internal/cache"
 	"github.com/domehahn/skpm/v2/internal/config"
@@ -34,6 +35,7 @@ func newAddCmd() *cobra.Command {
 		noInstall    bool
 		doLock       bool
 		noLock       bool
+		environment  string
 	)
 
 	cmd := &cobra.Command{
@@ -56,12 +58,12 @@ For skills without a release tag, use --ref to download from a branch or commit:
 
 			// Local path: skpm add ./my-skill  or  skpm add /abs/path/to/skill
 			if isLocalPath(args[0]) {
-				return addFromLocalPath(cmd, args[0], format, addOptions{Install: doInstall && !noInstall, Lock: doLock && !noLock})
+				return addFromLocalPath(cmd, args[0], format, addOptions{Install: doInstall && !noInstall, Lock: doLock && !noLock, Environment: environment})
 			}
 
 			// Ref-based download: no release tag needed
 			if ref != "" {
-				return addFromRef(cmd, args[0], ref, skillSubPath, source, format, addOptions{Install: doInstall && !noInstall, Lock: doLock && !noLock})
+				return addFromRef(cmd, args[0], ref, skillSubPath, source, format, addOptions{Install: doInstall && !noInstall, Lock: doLock && !noLock, Environment: environment})
 			}
 
 			name, version := parseSkillArg(args[0])
@@ -101,6 +103,15 @@ For skills without a release tag, use --ref to download from a branch or commit:
 					return &IntegrityError{Message: fmt.Sprintf("integrity failure during download: %v", err)}
 				}
 				return &InternalError{Message: "download", Cause: err}
+			}
+
+			// Admission before anything is extracted or pinned: signed evidence -> skgate -> verified decision for exactly this digest.
+			admitter, _, err := newAdmitter(cmd, cfg, environment)
+			if err != nil {
+				return err
+			}
+			if _, err := admitter.Admit(cmd.Context(), admission.Subject{Namespace: artifact.Namespace, Name: name, Version: artifact.Version, Source: src, Digest: actualSHA}); err != nil {
+				return &AdmissionError{Message: fmt.Sprintf("admission failed, nothing was installed: %v", err)}
 			}
 
 			compatibleWith, err := readCompatibleWith(zipPath)
@@ -198,17 +209,22 @@ For skills without a release tag, use --ref to download from a branch or commit:
 	cmd.Flags().BoolVar(&doInstall, "install", true, "Install after adding")
 	cmd.Flags().BoolVar(&noInstall, "no-install", false, "Do not install after adding")
 	cmd.Flags().BoolVar(&doLock, "lock", true, "Update agent-skills.lock after adding")
+	cmd.Flags().StringVar(&environment, "environment", "", "Target environment the skgate decision must be bound to (default: $SKPM_ENVIRONMENT or development)")
 	cmd.Flags().BoolVar(&noLock, "no-lock", false, "Do not update agent-skills.lock after adding")
 	return cmd
 }
 
 type addOptions struct {
-	Install bool
-	Lock    bool
+	Install     bool
+	Lock        bool
+	Environment string
 }
 
 // addFromRef downloads a skill from a specific git ref without requiring a release.
 func addFromRef(cmd *cobra.Command, skillName, ref, skillSubPath, source string, format OutputFormat, opts addOptions) error {
+	if err := requireDevBypass(cmd, opts.Environment, "git ref "+skillName+"@"+ref); err != nil {
+		return err
+	}
 	cfg, err := config.Load()
 	if err != nil {
 		return &InternalError{Message: "load config", Cause: err}
@@ -271,6 +287,9 @@ func isLocalPath(arg string) bool {
 }
 
 func addFromLocalPath(cmd *cobra.Command, path string, format OutputFormat, opts addOptions) error {
+	if err := requireDevBypass(cmd, opts.Environment, "local path "+path); err != nil {
+		return err
+	}
 	absPath, err := filepath.Abs(path)
 	if err != nil {
 		return &UserError{Message: fmt.Sprintf("resolve path %q: %v", path, err)}

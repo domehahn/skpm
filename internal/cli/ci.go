@@ -3,8 +3,8 @@ package cli
 import (
 	"fmt"
 	"os"
+	"strings"
 
-	"github.com/domehahn/skpm/v2/internal/admission"
 	"github.com/domehahn/skpm/v2/internal/cache"
 	"github.com/domehahn/skpm/v2/internal/config"
 	"github.com/domehahn/skpm/v2/internal/installer"
@@ -41,7 +41,6 @@ This mirrors the behavior of 'npm ci' / 'cargo fetch --locked'.`,
 			format := outputFormat()
 
 			if production {
-				requireAdmission = true
 				environment = "production"
 			}
 
@@ -98,40 +97,6 @@ This mirrors the behavior of 'npm ci' / 'cargo fetch --locked'.`,
 				return err
 			}
 
-			admClient := admission.NewClientFromEnv()
-			if requireAdmission || environment == "production" {
-				if admClient == nil || admClient.URL == "" {
-					return &AdmissionError{Message: "admission evidence required in production or --require-admission mode, but SKPM_ADMISSION_URL is not set"}
-				}
-			}
-
-			if admClient != nil {
-				for _, sl := range lf.Skills {
-					req := admission.AdmissionRequest{
-						Name:           sl.Name,
-						Version:        sl.Version,
-						PackageDigest:  sl.SHA256,
-						ArtifactDigest: sl.Artifact,
-						Source:         sl.Source,
-						Registry:       sl.Source,
-						Action:         "install",
-						Environment:    environment,
-					}
-					dec, err := admClient.Evaluate(cmd.Context(), req)
-					if err != nil {
-						if requireAdmission || environment == "production" || admClient.Enforce {
-							return &AdmissionError{Message: fmt.Sprintf("admission evaluation failed for %s@%s: %v", sl.Name, sl.Version, err)}
-						}
-					}
-					if dec != nil && dec.Decision != admission.DecisionAllow {
-						if requireAdmission || environment == "production" || admClient.Enforce {
-							return &AdmissionError{Message: fmt.Sprintf("admission check rejected action install for %s@%s: decision=%s (%s)", sl.Name, sl.Version, dec.Decision, dec.Reason)}
-						}
-						log.Warn().Str("skill", sl.Name).Str("decision", string(dec.Decision)).Str("reason", dec.Reason).Msg("admission policy advisory")
-					}
-				}
-			}
-
 			c := cache.New(cfg.CacheDir)
 			ins := installer.New(c)
 
@@ -139,16 +104,24 @@ This mirrors the behavior of 'npm ci' / 'cargo fetch --locked'.`,
 			if target != "" {
 				workDir = target
 			}
+			admitter, _, err := newAdmitter(cmd, cfg, environment)
+			if err != nil {
+				return err
+			}
 			opts := installer.Options{
 				DryRun:      globalDryRun,
 				Concurrency: globalConcurrency,
 				WorkDir:     workDir,
+				Admission:   admitter,
 			}
 
 			log.Debug().Str("lockfile", lockPath).Int("skills", len(lf.Skills)).Msg("ci install")
 
 			result, err := ins.Install(cmd.Context(), lf, opts)
 			if err != nil {
+				if strings.Contains(err.Error(), "admission") {
+					return &AdmissionError{Message: err.Error()}
+				}
 				return &InternalError{Message: "install failed", Cause: err}
 			}
 
@@ -214,7 +187,8 @@ This mirrors the behavior of 'npm ci' / 'cargo fetch --locked'.`,
 	cmd.Flags().StringVar(&target, "target", "", "Install into a target directory")
 	cmd.Flags().BoolVar(&noVerify, "no-verify", false, "Skip post-install integrity check")
 	cmd.Flags().BoolVar(&production, "production", false, "Enforce production mode (frozen lockfile + skgate admission + production environment)")
-	cmd.Flags().BoolVar(&requireAdmission, "require-admission", false, "Require skgate admission decision ALLOW before installing")
-	cmd.Flags().StringVar(&environment, "environment", "development", "Target environment for install (e.g. development, production)")
+	cmd.Flags().BoolVar(&requireAdmission, "require-admission", true, "Deprecated no-op: admission is always required")
+	_ = cmd.Flags().MarkDeprecated("require-admission", "admission is always enforced")
+	cmd.Flags().StringVar(&environment, "environment", "", "Target environment the skgate decision must be bound to (default: $SKPM_ENVIRONMENT or development)")
 	return cmd
 }

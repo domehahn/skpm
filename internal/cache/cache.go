@@ -133,3 +133,12 @@ func fileSHA256(path string) (string, error) {
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
+
+// Remove deletes a cached artifact (used when its admission decision was revoked).
+func (c *Cache) Remove(key string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if k := normalizeDigestKey(key); k != "" {
+		_ = os.Remove(c.path(k))
+	}
+}

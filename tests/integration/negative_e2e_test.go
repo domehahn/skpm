@@ -37,7 +37,8 @@ func TestNegativeE2E_TamperedArchiveRejected(t *testing.T) {
 	ins := installer.New(c)
 
 	_, err := ins.Install(context.Background(), lf, installer.Options{
-		WorkDir: workDir,
+		Admission: devAdm,
+		WorkDir:   workDir,
 	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "SHA256 mismatch")
@@ -64,9 +65,9 @@ func TestInstallHandoffMetadataSchema(t *testing.T) {
 	ins := installer.New(c)
 
 	_, err := ins.Install(context.Background(), lf, installer.Options{
-		WorkDir:             workDir,
-		LockfileDigest:      "sha256:lock123",
-		AdmissionDecisionID: "adm-dec-789",
+		Admission:      fixedAdm{id: "adm-dec-789"},
+		WorkDir:        workDir,
+		LockfileDigest: "sha256:lock123",
 	})
 	require.NoError(t, err)
 

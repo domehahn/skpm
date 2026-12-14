@@ -7,7 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/domehahn/skpm/v2/internal/admission"
 	"github.com/domehahn/skpm/v2/internal/archive"
+	"github.com/domehahn/skpm/v2/internal/config"
 	"github.com/domehahn/skpm/v2/internal/installer"
 	"github.com/domehahn/skpm/v2/internal/lockfile"
 	"github.com/domehahn/skpm/v2/internal/skill"
@@ -19,6 +21,7 @@ func newImportCmd() *cobra.Command {
 	var platforms []string
 	var target string
 	var updateLock bool
+	var environment string
 
 	cmd := &cobra.Command{
 		Use:   "import <zipfile>",
@@ -75,7 +78,24 @@ Examples:
 				workDir = target
 			}
 
-			sha, _ := sha256File(zipPath)
+			sha, err := sha256File(zipPath)
+			if err != nil {
+				return &InternalError{Message: "hash ZIP", Cause: err}
+			}
+
+			// A local ZIP is admitted like a registry package: its signed evidence must be delivered out of band
+			// ($SKPM_EVIDENCE_DIR/<sha256>.json) and skgate must ALLOW exactly this digest.
+			cfg, err := config.Load()
+			if err != nil {
+				return &InternalError{Message: "load config", Cause: err}
+			}
+			admitter, _, err := newAdmitter(cmd, cfg, environment)
+			if err != nil {
+				return err
+			}
+			if _, err := admitter.Admit(cmd.Context(), admission.Subject{Name: sy.Name, Version: sy.Version, Source: "local", Digest: sha}); err != nil {
+				return &AdmissionError{Message: fmt.Sprintf("admission failed, nothing was installed: %v", err)}
+			}
 
 			if globalDryRun {
 				fmt.Fprintf(cmd.OutOrStdout(), "Dry run: would import %s@%s from %s\n", sy.Name, sy.Version, zipPath)
@@ -120,6 +140,7 @@ Examples:
 
 	cmd.Flags().StringArrayVar(&platforms, "platform", nil, "Override compatible platforms")
 	cmd.Flags().StringVar(&target, "target", "", "Install into a target directory (default: current dir)")
+	cmd.Flags().StringVar(&environment, "environment", "", "Target environment the skgate decision must be bound to (default: $SKPM_ENVIRONMENT or development)")
 	cmd.Flags().BoolVar(&updateLock, "lock", true, "Update agent-skills.lock with a local source entry")
 	return cmd
 }
