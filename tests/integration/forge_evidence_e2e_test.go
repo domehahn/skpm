@@ -23,6 +23,7 @@ package integration
 import (
 	"bytes"
 	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
@@ -163,7 +164,35 @@ func feStartForge(t *testing.T, e feEnv) *feForge {
 
 // ---- skgate ----
 
-type feGate struct{ url, pubFile, tokenFile string }
+type feGate struct{ url, pubFile, tokenFile, bundle, roots string }
+
+// feBundle writes a root-signed skgate trust registry (genesis: version 1) trusting the given evidence keys (base64 raw Ed25519 public keys), and the
+// pinned root key file. Production takes its trusted keys only from such a registry, in skgate and in skpm.
+func feBundle(t *testing.T, dir string, evPubB64 ...string) (bundle, roots string) {
+	t.Helper()
+	rpub, rpriv, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	var tk []map[string]string
+	for _, b := range evPubB64 {
+		raw, err := base64.StdEncoding.DecodeString(b)
+		require.NoError(t, err)
+		der, _ := x509.MarshalPKIXPublicKey(ed25519.PublicKey(raw))
+		sum := sha256.Sum256(raw)
+		tk = append(tk, map[string]string{"id": "sha256:" + hex.EncodeToString(sum[:]), "purpose": "evidence-provider", "algorithm": "ed25519",
+			"public_key_pem": string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))})
+	}
+	now := time.Now()
+	payload, _ := json.Marshal(map[string]any{"schema_version": "skgate.trust-registry/v1", "version": 1, "previous_digest": "",
+		"issued_at": now.Add(-time.Hour).UTC().Format(time.RFC3339), "expires_at": now.Add(24 * time.Hour).UTC().Format(time.RFC3339), "trusted_keys": tk})
+	pt := "application/vnd.skgate.trust-registry.v1+json"
+	sig := ed25519.Sign(rpriv, []byte(fmt.Sprintf("DSSEv1 %d %s %d %s", len(pt), pt, len(payload), payload)))
+	env, _ := json.Marshal(map[string]any{"payloadType": pt, "payload": base64.StdEncoding.EncodeToString(payload),
+		"signatures": []map[string]string{{"keyid": "root", "sig": base64.StdEncoding.EncodeToString(sig)}}})
+	bundle, roots = filepath.Join(dir, "trust-bundle.json"), filepath.Join(dir, "trust-roots")
+	require.NoError(t, os.WriteFile(bundle, env, 0o600))
+	require.NoError(t, os.WriteFile(roots, []byte(hex.EncodeToString(rpub)+"\n"), 0o600))
+	return bundle, roots
+}
 
 func feStartSkgate(t *testing.T, e feEnv, evPubB64 string) *feGate {
 	t.Helper()
@@ -178,21 +207,18 @@ func feStartSkgate(t *testing.T, e feEnv, evPubB64 string) *feGate {
 	require.NoError(t, err)
 	var pol map[string]any
 	require.NoError(t, json.Unmarshal(raw, &pol))
-	evPub, err := base64.StdEncoding.DecodeString(evPubB64)
-	require.NoError(t, err)
-	der, _ := x509.MarshalPKIXPublicKey(ed25519.PublicKey(evPub))
-	sum := sha256.Sum256(evPub)
-	pol["signatures"].(map[string]any)["trusted_keys"] = []map[string]string{{
-		"id": "sha256:" + hex.EncodeToString(sum[:]), "purpose": "evidence-provider", "algorithm": "ed25519",
-		"public_key_pem": string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})),
-	}}
+	bundle, roots := feBundle(t, work, evPubB64)
+	sigs := pol["signatures"].(map[string]any)
+	delete(sigs, "trusted_keys")
+	sigs["trust_bundle"] = true
 	pol["assurance"].(map[string]any)["require_complete"] = true
 	polFile := filepath.Join(work, "policy.json")
 	pb, _ := json.Marshal(pol)
 	require.NoError(t, os.WriteFile(polFile, pb, 0o600))
 	addr := feFreeAddr(t)
 	token := "e2e-token-0123456789abcdef"
-	srv := exec.Command(bin, "serve", "--policy", polFile, "--addr", addr, "--data-dir", filepath.Join(work, "data"), "--production", "--decision-key-file", priv)
+	srv := exec.Command(bin, "serve", "--policy", polFile, "--addr", addr, "--data-dir", filepath.Join(work, "data"), "--production", "--decision-key-file", priv,
+		"--trust-bundle", bundle, "--trust-root-key-file", roots, "--trust-state", filepath.Join(work, "gate-trust-state.json"), "--trust-genesis")
 	srv.Env = append(os.Environ(), "SKGATE_API_TOKEN="+token)
 	var logs bytes.Buffer
 	srv.Stdout, srv.Stderr = &logs, &logs
@@ -201,7 +227,7 @@ func feStartSkgate(t *testing.T, e feEnv, evPubB64 string) *feGate {
 	feWaitHTTP(t, "http://"+addr+"/healthz", &logs)
 	tokenFile := filepath.Join(work, "token")
 	require.NoError(t, os.WriteFile(tokenFile, []byte(token), 0o600))
-	return &feGate{url: "http://" + addr, pubFile: pub, tokenFile: tokenFile}
+	return &feGate{url: "http://" + addr, pubFile: pub, tokenFile: tokenFile, bundle: bundle, roots: roots}
 }
 
 // ---- a man in the middle between skpm and SkillForge, to mutate what the registry "serves" ----
@@ -325,7 +351,13 @@ func TestForgeEvidenceEndToEnd(t *testing.T) {
 	t.Setenv(admission.EnvURL, gate.url)
 	t.Setenv(admission.EnvTokenFile, gate.tokenFile)
 	t.Setenv(admission.EnvTrustedKeys, gate.pubFile)
-	t.Setenv(admission.EnvEvidenceKeys, evKeysFile)
+	setTrust := func(bundle, roots string) {
+		t.Setenv(admission.EnvTrustBundle, bundle)
+		t.Setenv(admission.EnvTrustRootKeys, roots)
+		t.Setenv(admission.EnvTrustState, filepath.Join(t.TempDir(), "skpm-trust-state.json"))
+		t.Setenv(admission.EnvTrustGenesis, "1")
+	}
+	setTrust(gate.bundle, gate.roots)
 	t.Setenv(admission.EnvEnvironment, "production")
 	t.Setenv(admission.EnvEvidenceDir, "")
 	_ = os.Unsetenv(admission.EnvEnforceLegacy)
@@ -492,14 +524,19 @@ func TestForgeEvidenceEndToEnd(t *testing.T) {
 
 	t.Run("evidence signed by a key skpm does not trust is refused before skgate", func(t *testing.T) {
 		lock(v1)
-		other := filepath.Join(work, "other.keys")
-		pub, _, _ := ed25519.GenerateKey(nil)
-		require.NoError(t, os.WriteFile(other, []byte(hex.EncodeToString(pub)+"\n"), 0o600))
-		t.Setenv(admission.EnvEvidenceKeys, other)
+		pub, _, _ := ed25519.GenerateKey(rand.Reader)
+		ob, or := feBundle(t, t.TempDir(), base64.StdEncoding.EncodeToString(pub))
+		setTrust(ob, or)
 		refuse("untrusted evidence key")
-		t.Setenv(admission.EnvEvidenceKeys, "")
-		refuse("no trusted evidence keys configured")
+		// a plain key file is refused in production, and so is no registry at all
+		t.Setenv(admission.EnvTrustBundle, "")
+		t.Setenv(admission.EnvTrustRootKeys, "")
+		t.Setenv(admission.EnvTrustState, "")
 		t.Setenv(admission.EnvEvidenceKeys, evKeysFile)
+		refuse("refused in production")
+		t.Setenv(admission.EnvEvidenceKeys, "")
+		refuse("requires the trust registry")
+		setTrust(gate.bundle, gate.roots)
 	})
 
 	t.Run("replacing the stored evidence in the registry database fails closed", func(t *testing.T) {

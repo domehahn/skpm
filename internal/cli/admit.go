@@ -37,7 +37,7 @@ func newAdmitter(cmd *cobra.Command, cfg *config.Config, envFlag string) (admiss
 	// Production path: resolve by policy through the registry, fetch the signed evidence by digest, verify it locally. The manual evidence
 	// directory is an explicit test/offline option only (refused in production, needs an opt-in) and is consulted only when the registry
 	// cannot serve evidence at all; a registry that answers (even with a refusal) is final.
-	ev := admission.Chain{forgeEvidence{cfg: cfg}}
+	ev := admission.Chain{forgeEvidence{cfg: cfg, environment: environment}}
 	if dir != "" {
 		fmt.Fprintf(cmd.ErrOrStderr(), "WARNING: evidence is read from %s (%s): test/offline option, not a production path\n", admission.EnvEvidenceDir, dir)
 		ev = append(ev, admission.DirEvidence{Dir: dir})
@@ -61,7 +61,10 @@ func envOr(name string) string {
 //
 // The unmodified bytes are then forwarded to skgate. Every HTTP answer (401/403/404/409/410/...) is final: only a registry without the evidence
 // capability yields ErrNoEvidence, and only a transport failure yields ErrUnavailable.
-type forgeEvidence struct{ cfg *config.Config }
+type forgeEvidence struct {
+	cfg         *config.Config
+	environment string
+}
 
 func (f forgeEvidence) Evidence(ctx context.Context, s admission.Subject) (json.RawMessage, error) {
 	src := s.Source
@@ -79,7 +82,7 @@ func (f forgeEvidence) Evidence(ctx context.Context, s admission.Subject) (json.
 	if !ok {
 		return nil, admission.ErrNoEvidence
 	}
-	keys, err := admission.LoadEvidenceKeys()
+	keys, err := admission.EvidenceKeysFor(f.environment, time.Now())
 	if err != nil {
 		return nil, err
 	}

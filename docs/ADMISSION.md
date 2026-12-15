@@ -114,3 +114,24 @@ or bundles. Do not use it in CI.
 * `add ./dir`, `add --ref` and `unpack` now require `--dev-skip-admission`.
 * Go API: `internal/admission` was rewritten (`admission.Client/Gate/Admitter`); `installer.Options.AdmissionDecisionID` is replaced by the mandatory
   `installer.Options.Admission`.
+
+## Trust registry and revocation (production)
+
+In production (`--environment production` or `SKPM_ENVIRONMENT=production`) skpm takes the keys evidence may be signed with **only** from skgate's
+root-signed trust registry (skgate `docs/TRUST_REGISTRY.md`); `SKPM_EVIDENCE_TRUSTED_KEYS_FILE` is refused there, and so is running without a registry.
+
+| Variable | Meaning |
+|---|---|
+| `SKPM_TRUST_BUNDLE` | the signed registry (DSSE `application/vnd.skgate.trust-registry.v1+json`) |
+| `SKPM_TRUST_ROOT_KEYS_FILE` | the pinned root public key(s), hex, one per line (the only out-of-band trust anchor) |
+| `SKPM_TRUST_STATE` | persistent state (version and digest of the installed registry, written atomically) |
+| `SKPM_TRUST_GENESIS=1` | install the FIRST registry; only valid while there is no state |
+
+A registry is accepted only if a pinned root signed it, it is not expired, its version is greater than the installed one (rollback refused), its
+`previous_digest` is the installed digest (no fork or skipped update), and only keys of purpose `evidence-provider` inside their validity window are used.
+**Revoking a signer = publishing the next registry version without its key**: evidence signed by it is refused at the next `install`/`ci`, and an old,
+still validly signed registry that trusts it again is refused as a rollback. Non-production environments may still use the plain key file.
+
+Revocation of evidence, of a signer key or of a package is also checked online at every `install`/`ci`: SkillForge refuses a revoked/withdrawn version at
+resolution (and flags it in its version listing), and skgate answers `revoked` on the decision status for revoked packages, evidence and keys, which
+refuses and purges the cached package.
