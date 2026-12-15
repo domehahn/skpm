@@ -2,6 +2,7 @@ package admission_test
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -629,4 +630,54 @@ func TestOfflineDisabledEvenWithExistingRecord(t *testing.T) {
 	_, err = gate.Admit(context.Background(), subj)
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "offline fallback", "no fallback may even be attempted")
+}
+
+// ---- tree digest binding (skgate S-18): the decision binds what skrun runs, the archive stays the admission key ----
+
+func treeEvidence(tree string) staticEvidence {
+	payload := base64.StdEncoding.EncodeToString([]byte(`{"subject":{"digest":"sha256:` + hexDigest + `","tree_digest":"` + tree + `"}}`))
+	return staticEvidence{ev: json.RawMessage(`{"payloadType":"` + admission.EvidencePayloadType + `","payload":"` + payload + `","signatures":[{"keyid":"k","sig":"AA=="}]}`)}
+}
+
+func TestDecisionBindsTheSignedTreeDigest(t *testing.T) {
+	tree := "sha256:" + strings.Repeat("c", 64)
+	bind := func(artifact, pkg string) func(map[string]any) {
+		return func(p map[string]any) {
+			p["artifact_digest"] = artifact
+			if pkg != "" {
+				p["package_digest"] = pkg
+			}
+			p["runtime_policy"].(map[string]any)["artifact_digest"] = artifact
+		}
+	}
+	archive := "sha256:" + hexDigest
+	t.Run("tree-bound decision naming the archive is admitted", func(t *testing.T) {
+		g := fakegate.New(t)
+		g.Payload = bind(tree, archive)
+		_, err := newGate(t, g, treeEvidence(tree)).Admit(context.Background(), subj)
+		require.NoError(t, err)
+	})
+	t.Run("evidence maps the archive to a tree but the decision is bound to the archive only", func(t *testing.T) {
+		g := fakegate.New(t)
+		_, err := newGate(t, g, treeEvidence(tree)).Admit(context.Background(), subj)
+		require.ErrorContains(t, err, "tree")
+	})
+	t.Run("decision binds another tree than the signed evidence", func(t *testing.T) {
+		g := fakegate.New(t)
+		g.Payload = bind("sha256:"+strings.Repeat("d", 64), archive)
+		_, err := newGate(t, g, treeEvidence(tree)).Admit(context.Background(), subj)
+		require.ErrorContains(t, err, "tree")
+	})
+	t.Run("decision names a package digest but the evidence has no tree digest", func(t *testing.T) {
+		g := fakegate.New(t)
+		g.Payload = bind(tree, archive)
+		_, err := newGate(t, g, goodEvidence).Admit(context.Background(), subj)
+		require.ErrorContains(t, err, "tree digest")
+	})
+	t.Run("decision for another package digest", func(t *testing.T) {
+		g := fakegate.New(t)
+		g.Payload = bind(tree, "sha256:"+strings.Repeat("e", 64))
+		_, err := newGate(t, g, treeEvidence(tree)).Admit(context.Background(), subj)
+		require.Error(t, err)
+	})
 }

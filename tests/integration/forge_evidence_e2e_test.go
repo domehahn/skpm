@@ -438,6 +438,30 @@ func TestForgeEvidenceEndToEnd(t *testing.T) {
 		proxy.set(nil)
 	})
 
+	t.Run("a registry that resolves the version to another package digest is refused", func(t *testing.T) {
+		lock(v1)
+		proxy.set(func(path string, b []byte) []byte {
+			if strings.HasSuffix(path, "/resolve") {
+				return []byte(strings.ReplaceAll(string(b), v1.sha, v2.sha))
+			}
+			return b
+		})
+		refuse("resolve answers with another package sha256")
+		proxy.set(nil)
+	})
+
+	t.Run("a registry that answers with another version than the pinned one is refused", func(t *testing.T) {
+		lock(v1)
+		proxy.set(func(path string, b []byte) []byte {
+			if strings.HasSuffix(path, "/resolve") {
+				return []byte(strings.Replace(string(b), `"version":"1.0.0"`, `"version":"9.9.9"`, 1))
+			}
+			return b
+		})
+		refuse("resolve answers with another version")
+		proxy.set(nil)
+	})
+
 	t.Run("tampered package download is refused", func(t *testing.T) {
 		lock(v1)
 		proxy.set(func(path string, b []byte) []byte {
