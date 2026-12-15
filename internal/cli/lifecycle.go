@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"github.com/domehahn/sklib/spec"
 	"io"
 	"os"
 	"path/filepath"
@@ -44,6 +45,10 @@ func lockFromManifest(ctx context.Context, mf *manifest.ManifestFile, cfg *confi
 		artifact, err := reg.Resolve(ctx, registry.ResolveRequest{Ref: ref, Constraint: entry.Version})
 		if err != nil {
 			return nil, &UserError{Message: fmt.Sprintf("resolve %s: %v", entry.Name, err)}
+		}
+
+		if err := spec.ValidateSHA256(artifact.SHA256); err != nil {
+			return nil, &UserError{Message: fmt.Sprintf("registry returned no usable sha256 for %s@%s (%v); refusing to pin an unverifiable package", entry.Name, artifact.Version, err)}
 		}
 
 		platforms := artifact.CompatibleWith

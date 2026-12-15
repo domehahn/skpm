@@ -5,9 +5,11 @@ package integration
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"github.com/domehahn/skpm/v2/internal/admission"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -85,4 +87,12 @@ func writeFixtureSkill(t *testing.T) string {
 		t.Fatalf("testdata fixture not found at %s", src)
 	}
 	return src
+}
+
+var devAdm = &admission.DevBypass{Environment: "development"}
+
+type fixedAdm struct{ id string }
+
+func (f fixedAdm) Admit(context.Context, admission.Subject) (*admission.Admitted, error) {
+	return &admission.Admitted{DecisionID: f.id, Environment: "development"}, nil
 }

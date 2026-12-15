@@ -295,7 +295,7 @@ func TestUnpackExtractsFiles(t *testing.T) {
 
 	var buf bytes.Buffer
 	root := cli.NewRootCmd()
-	root.SetArgs([]string{"unpack", tarball, "--dir", destDir})
+	root.SetArgs([]string{"unpack", tarball, "--dev-skip-admission", "--dir", destDir})
 	root.SetOut(&buf)
 	require.NoError(t, root.Execute())
 
@@ -313,7 +313,7 @@ func TestUnpackSkipsExistingFiles(t *testing.T) {
 
 	var buf bytes.Buffer
 	root := cli.NewRootCmd()
-	root.SetArgs([]string{"unpack", tarball, "--dir", destDir})
+	root.SetArgs([]string{"unpack", tarball, "--dev-skip-admission", "--dir", destDir})
 	root.SetOut(&buf)
 	require.NoError(t, root.Execute())
 	assert.Contains(t, buf.String(), "skip")
@@ -331,7 +331,7 @@ func TestUnpackForceOverwrites(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte("old"), 0o644))
 
 	root := cli.NewRootCmd()
-	root.SetArgs([]string{"unpack", tarball, "--dir", destDir, "--force"})
+	root.SetArgs([]string{"unpack", tarball, "--dev-skip-admission", "--dir", destDir, "--force"})
 	root.SetOut(&bytes.Buffer{})
 	require.NoError(t, root.Execute())
 
@@ -345,7 +345,7 @@ func TestUnpackDryRun(t *testing.T) {
 
 	var buf bytes.Buffer
 	root := cli.NewRootCmd()
-	root.SetArgs([]string{"unpack", tarball, "--dir", destDir, "--dry-run"})
+	root.SetArgs([]string{"unpack", tarball, "--dev-skip-admission", "--dir", destDir, "--dry-run"})
 	root.SetOut(&buf)
 	require.NoError(t, root.Execute())
 	assert.Contains(t, buf.String(), "would create")

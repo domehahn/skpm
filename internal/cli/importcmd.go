@@ -27,6 +27,11 @@ Existing files are skipped unless --force is passed.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			tarball := args[0]
 
+			// A tarball bundle carries no per-skill digest pin and no signed evidence, so it cannot be admitted.
+			if err := requireDevBypass(cmd, "", "bundle "+tarball); err != nil {
+				return err
+			}
+
 			if destDir == "" {
 				destDir = ".agents/skills"
 			}

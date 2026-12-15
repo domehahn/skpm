@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"github.com/domehahn/sklib/spec"
 
 	"github.com/domehahn/skpm/v2/internal/lockfile"
 	"github.com/spf13/cobra"
@@ -25,8 +26,8 @@ Errors if the skill already exists unless --force is used (via --dry-run first).
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name, version, source, sha256 := args[0], args[1], args[2], args[3]
 
-			if len(sha256) != 64 {
-				return &UserError{Message: "sha256 must be a 64-character hex string"}
+			if err := spec.ValidateSHA256(sha256); err != nil {
+				return &UserError{Message: fmt.Sprintf("invalid sha256 pin: %v", err)}
 			}
 
 			lf, err := lockfile.Read(lockPath)

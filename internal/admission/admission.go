@@ -1,148 +1,383 @@
+// Package admission is skpm's client for skgate's admission API and Decision Contract v1.
+//
+// It fails closed: every network error, HTTP error, undecodable body, unknown decision value, unsigned, expired or mismatched decision,
+// missing evidence or missing configuration is an error and the caller must abort. There is no non-enforcing mode.
 package admission
 
 import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
 )
 
-type Decision string
+// ErrUnavailable marks a failure to reach skgate or the evidence source (transport level). Only these failures may be served from a
+// previously verified decision under the offline max-age policy; every other failure is final.
+var ErrUnavailable = errors.New("admission service unavailable")
+
+// ErrNoEvidence means no signed security evidence exists for the subject.
+var ErrNoEvidence = errors.New("no signed security evidence available")
+
+// RefusedError is a definitive refusal (DENY, REVIEW_REQUIRED, REASSESS_REQUIRED, revoked, quarantined, ...).
+type RefusedError struct {
+	Msg     string
+	Revoked bool // the artifact is revoked or quarantined: cached copies must be purged
+}
+
+func (e *RefusedError) Error() string { return e.Msg }
+
+// Subject identifies what is being admitted. Digest is the lowercase hex sha256 pinned in the lockfile (no prefix).
+type Subject struct {
+	Namespace string
+	Name      string
+	Version   string
+	Source    string
+	Digest    string
+}
+
+// FullDigest is the "sha256:<hex>" form skgate uses.
+func (s Subject) FullDigest() string { return "sha256:" + s.Digest }
+
+func (s Subject) String() string { return s.Name + "@" + s.Version }
+
+// Admitted is the outcome of a successful admission.
+type Admitted struct {
+	DecisionID  string
+	ExpiresAt   time.Time
+	Environment string
+	// Offline is true when the decision was served from the local record under the offline max-age policy.
+	Offline bool
+	// Bypassed is true for the explicit development bypass.
+	Bypassed bool
+}
+
+// Admitter admits one subject for installation. Implementations must fail closed.
+type Admitter interface {
+	Admit(ctx context.Context, s Subject) (*Admitted, error)
+}
+
+// Config configures the HTTP client.
+type Config struct {
+	BaseURL    string
+	Token      string
+	Keys       TrustedKeys
+	Timeout    time.Duration
+	HTTPClient *http.Client
+	Now        func() time.Time
+}
+
+// Client talks to skgate.
+type Client struct {
+	base  *url.URL
+	token string
+	keys  TrustedKeys
+	hc    *http.Client
+	now   func() time.Time
+}
 
 const (
-	DecisionAllow    Decision = "ALLOW"
-	DecisionDeny     Decision = "DENY"
-	DecisionReview   Decision = "REVIEW"
-	DecisionReassess Decision = "REASSESS"
+	defaultTimeout = 10 * time.Second
+	maxTimeout     = 2 * time.Minute
+	maxBody        = 1 << 20
 )
 
-type AdmissionRequest struct {
-	Name           string            `json:"name"`
-	Version        string            `json:"version"`
-	PackageDigest  string            `json:"package_digest,omitempty"`
-	ArtifactDigest string            `json:"artifact_digest,omitempty"`
-	Source         string            `json:"source,omitempty"`
-	Registry       string            `json:"registry,omitempty"`
-	Action         string            `json:"action"` // "publish" or "install"
-	Environment    string            `json:"environment,omitempty"`
-	LockfileDigest string            `json:"lockfile_digest,omitempty"`
-	Attestations   []string          `json:"attestations,omitempty"`
-	Timestamp      string            `json:"timestamp,omitempty"`
-	Metadata       map[string]string `json:"metadata,omitempty"`
-}
-
-type AdmissionDecision struct {
-	ID            string   `json:"id,omitempty"`
-	Decision      Decision `json:"decision"`
-	Reason        string   `json:"reason,omitempty"`
-	IssuedAt      string   `json:"issued_at,omitempty"`
-	ExpiresAt     string   `json:"expires_at,omitempty"`
-	PackageDigest string   `json:"package_digest,omitempty"`
-	Signature     string   `json:"signature,omitempty"`
-}
-
-type Client interface {
-	Evaluate(ctx context.Context, req AdmissionRequest) (*AdmissionDecision, error)
-}
-
-type HTTPClient struct {
-	URL        string
-	Enforce    bool
-	HTTPClient *http.Client
-}
-
-func NewClientFromEnv() *HTTPClient {
-	url := os.Getenv("SKPM_ADMISSION_URL")
-	enforce := strings.EqualFold(os.Getenv("SKPM_ADMISSION_ENFORCE"), "true") || os.Getenv("SKPM_ADMISSION_ENFORCE") == "1"
-	if url == "" {
-		return nil
+// NewClient validates the configuration. Missing URL, token or trusted keys are errors.
+func NewClient(cfg Config) (*Client, error) {
+	if strings.TrimSpace(cfg.BaseURL) == "" {
+		return nil, errors.New("admission URL is not configured (SKPM_ADMISSION_URL)")
 	}
-	return &HTTPClient{
-		URL:     url,
-		Enforce: enforce,
-		HTTPClient: &http.Client{
-			Timeout: 10 * time.Second,
-		},
+	u, err := url.Parse(strings.TrimSpace(cfg.BaseURL))
+	if err != nil || u.Host == "" {
+		return nil, errors.New("admission URL is not a valid URL")
 	}
+	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return nil, errors.New("admission URL must not contain credentials, a query or a fragment")
+	}
+	switch u.Scheme {
+	case "https":
+	case "http":
+		if !isLoopback(u.Hostname()) {
+			return nil, errors.New("admission URL must use https (plain http is only accepted for loopback hosts)")
+		}
+	default:
+		return nil, errors.New("admission URL must use https")
+	}
+	// Migration: SKPM_ADMISSION_URL used to be the full evaluate endpoint.
+	u.Path = strings.TrimSuffix(strings.TrimSuffix(u.Path, "/"), "/api/v1/evaluate")
+	u.Path = strings.TrimSuffix(u.Path, "/")
+	if strings.TrimSpace(cfg.Token) == "" {
+		return nil, errors.New("admission bearer token is not configured (SKPM_ADMISSION_TOKEN_FILE or SKPM_ADMISSION_TOKEN)")
+	}
+	if len(cfg.Keys) == 0 {
+		return nil, errors.New("no trusted skgate decision keys configured (SKPM_ADMISSION_TRUSTED_KEYS_FILE)")
+	}
+	timeout := cfg.Timeout
+	if timeout <= 0 {
+		timeout = defaultTimeout
+	}
+	if timeout > maxTimeout {
+		timeout = maxTimeout
+	}
+	hc := cfg.HTTPClient
+	if hc == nil {
+		hc = &http.Client{Timeout: timeout}
+	}
+	hcCopy := *hc
+	// Never follow redirects: the bearer token must only go to the configured host.
+	hcCopy.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	now := cfg.Now
+	if now == nil {
+		now = time.Now
+	}
+	return &Client{base: u, token: strings.TrimSpace(cfg.Token), keys: cfg.Keys, hc: &hcCopy, now: now}, nil
 }
 
-func (c *HTTPClient) Evaluate(ctx context.Context, req AdmissionRequest) (*AdmissionDecision, error) {
-	if c == nil || c.URL == "" {
-		return &AdmissionDecision{Decision: DecisionAllow}, nil
+func isLoopback(host string) bool {
+	if host == "localhost" {
+		return true
 	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
 
-	if req.Timestamp == "" {
-		req.Timestamp = time.Now().UTC().Format(time.RFC3339)
+func (c *Client) endpoint(path string) string {
+	u := *c.base
+	u.Path = u.Path + path
+	return u.String()
+}
+
+func (c *Client) do(ctx context.Context, method, path string, body []byte) ([]byte, int, error) {
+	var rd io.Reader
+	if body != nil {
+		rd = bytes.NewReader(body)
 	}
+	req, err := http.NewRequestWithContext(ctx, method, c.endpoint(path), rd)
+	if err != nil {
+		return nil, 0, fmt.Errorf("admission request: %w", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("Accept", "application/json")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := c.hc.Do(req)
+	if err != nil {
+		// Strip the URL error wrapper detail that could echo request internals; keep the cause class.
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err
+		}
+		return nil, 0, fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
+	if err != nil {
+		return nil, resp.StatusCode, fmt.Errorf("%w: reading response: %v", ErrUnavailable, err)
+	}
+	if len(data) > maxBody {
+		return nil, resp.StatusCode, errors.New("admission response too large")
+	}
+	return data, resp.StatusCode, nil
+}
 
-	body, err := json.Marshal(req)
+func httpError(what string, status int, body []byte) error {
+	msg := strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return ' '
+		}
+		return r
+	}, string(body))
+	if len(msg) > 300 {
+		msg = msg[:300]
+	}
+	return fmt.Errorf("%s: HTTP %d: %s", what, status, strings.TrimSpace(msg))
+}
+
+type wireSubject struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	Digest  string `json:"digest"`
+}
+
+type wireEvidence struct {
+	SubjectDigest    string          `json:"subject_digest"`
+	SecurityEvidence json.RawMessage `json:"security_evidence"`
+}
+
+type wireRequest struct {
+	Subject     wireSubject  `json:"subject"`
+	Environment string       `json:"environment"`
+	Evidence    wireEvidence `json:"evidence"`
+}
+
+type wireReason struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+type wireDecision struct {
+	SchemaVersion  string          `json:"schema_version"`
+	DecisionID     string          `json:"decision_id"`
+	Decision       string          `json:"decision"`
+	Subject        wireSubject     `json:"subject"`
+	Environment    string          `json:"environment"`
+	PolicyName     string          `json:"policy_name"`
+	PolicyDigest   string          `json:"policy_digest"`
+	EvidenceDigest string          `json:"evidence_digest"`
+	EvaluatedAt    string          `json:"evaluated_at"`
+	ExpiresAt      string          `json:"expires_at"`
+	Issuer         string          `json:"issuer"`
+	KeyID          string          `json:"key_id"`
+	RequestedBy    string          `json:"requested_by"`
+	EvidenceSource string          `json:"evidence_source"`
+	SignedDecision *Envelope       `json:"signed_decision"`
+	Reasons        []wireReason    `json:"reasons"`
+	RuntimePolicy  json.RawMessage `json:"runtime_policy"`
+}
+
+func decodeStrict(data []byte, v any) error {
+	if err := rejectDuplicateKeys(data); err != nil {
+		return err
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return errors.New("trailing data after JSON document")
+	}
+	return nil
+}
+
+// Verified is a decision that passed every check.
+type Verified struct {
+	Payload  *SignedPayload
+	Envelope Envelope
+}
+
+// Evaluate posts the subject and its signed evidence to skgate and returns the verified decision. evidence is the signed DSSE security
+// evidence envelope exactly as delivered with the package; it is forwarded unchanged.
+func (c *Client) Evaluate(ctx context.Context, s Subject, environment string, evidence json.RawMessage) (*Verified, error) {
+	if environment == "" {
+		return nil, errors.New("admission environment is empty")
+	}
+	if len(evidence) == 0 {
+		return nil, ErrNoEvidence
+	}
+	body, err := json.Marshal(wireRequest{
+		Subject:     wireSubject{Name: s.Name, Version: s.Version, Digest: s.FullDigest()},
+		Environment: environment,
+		Evidence:    wireEvidence{SubjectDigest: s.FullDigest(), SecurityEvidence: evidence},
+	})
 	if err != nil {
 		return nil, fmt.Errorf("marshal admission request: %w", err)
 	}
-
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.URL, bytes.NewReader(body))
+	data, status, err := c.do(ctx, http.MethodPost, "/api/v1/evaluate", body)
 	if err != nil {
-		return nil, fmt.Errorf("create admission request: %w", err)
+		return nil, err
 	}
-	httpReq.Header.Set("Content-Type", "application/json")
-
-	hc := c.HTTPClient
-	if hc == nil {
-		hc = http.DefaultClient
+	if status != http.StatusOK {
+		return nil, httpError("admission evaluate", status, data)
 	}
-
-	resp, err := hc.Do(httpReq)
+	var out wireDecision
+	if err := decodeStrict(data, &out); err != nil {
+		return nil, fmt.Errorf("admission decision is not valid: %w", err)
+	}
+	switch out.Decision {
+	case DecisionAllow:
+	case DecisionDeny, DecisionReviewRequired, DecisionReassessRequired:
+		return nil, &RefusedError{Msg: fmt.Sprintf("admission refused %s: decision=%s%s", s, out.Decision, reasonText(out.Reasons))}
+	default:
+		return nil, fmt.Errorf("admission returned unknown decision %q", out.Decision)
+	}
+	if out.SignedDecision == nil {
+		return nil, errors.New("admission ALLOW carries no signed decision (unsigned decisions are not accepted)")
+	}
+	p, err := VerifyDecision(*out.SignedDecision, c.keys, c.now())
 	if err != nil {
-		if c.Enforce {
-			return nil, fmt.Errorf("admission service unavailable (enforced): %w", err)
-		}
-		return &AdmissionDecision{Decision: DecisionAllow, Reason: fmt.Sprintf("admission unavailable: %v", err)}, nil
+		return nil, err
 	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		if c.Enforce {
-			return nil, fmt.Errorf("admission service error (HTTP %d): %s", resp.StatusCode, string(respBody))
-		}
-		return &AdmissionDecision{Decision: DecisionAllow, Reason: fmt.Sprintf("admission service returned HTTP %d", resp.StatusCode)}, nil
+	if err := p.Expect(s.FullDigest(), environment); err != nil {
+		return nil, err
 	}
-
-	var dec AdmissionDecision
-	if err := json.NewDecoder(resp.Body).Decode(&dec); err != nil {
-		if c.Enforce {
-			return nil, fmt.Errorf("admission decision decode: %w", err)
-		}
-		return &AdmissionDecision{Decision: DecisionAllow}, nil
+	if out.DecisionID != p.DecisionID {
+		return nil, errors.New("decision_id of the response differs from the signed decision_id")
 	}
-
-	// Validate decision expiration / freshness
-	if dec.ExpiresAt != "" {
-		expTime, err := time.Parse(time.RFC3339, dec.ExpiresAt)
-		if err == nil && time.Now().After(expTime) {
-			if c.Enforce {
-				return &dec, fmt.Errorf("admission decision expired at %s", dec.ExpiresAt)
-			}
-		}
+	if out.Subject.Digest != s.FullDigest() {
+		return nil, errors.New("response subject digest differs from the requested digest")
 	}
+	return &Verified{Payload: p, Envelope: *out.SignedDecision}, nil
+}
 
-	// Validate digest binding if returned in decision
-	if dec.PackageDigest != "" && req.PackageDigest != "" && dec.PackageDigest != req.PackageDigest {
-		if c.Enforce {
-			return &dec, fmt.Errorf("admission decision digest mismatch: expected %s, got %s", req.PackageDigest, dec.PackageDigest)
-		}
+func reasonText(rs []wireReason) string {
+	if len(rs) == 0 {
+		return ""
 	}
-
-	if dec.Decision == DecisionDeny || dec.Decision == DecisionReview || dec.Decision == DecisionReassess {
-		if c.Enforce {
-			return &dec, fmt.Errorf("admission check rejected action %s for %s@%s: %s (%s)", req.Action, req.Name, req.Version, dec.Decision, dec.Reason)
-		}
+	parts := make([]string, 0, len(rs))
+	for _, r := range rs {
+		parts = append(parts, r.Code+": "+r.Message)
 	}
+	return " (" + strings.Join(parts, "; ") + ")"
+}
 
-	return &dec, nil
+type wireStatus struct {
+	DecisionID     string `json:"decision_id"`
+	Status         string `json:"status"`
+	Valid          bool   `json:"valid"`
+	ArtifactDigest string `json:"artifact_digest"`
+	Environment    string `json:"environment"`
+	ExpiresAt      string `json:"expires_at"`
+	CheckedAt      string `json:"checked_at"`
+}
+
+// CheckStatus re-checks a decision against skgate's revocation state. Anything but status "valid" bound to the same decision, digest and
+// environment is a refusal; revoked and quarantined are reported as such.
+func (c *Client) CheckStatus(ctx context.Context, p *SignedPayload) error {
+	data, status, err := c.do(ctx, http.MethodGet, "/api/v1/decisions/"+url.PathEscape(p.DecisionID)+"/status", nil)
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK {
+		return httpError("admission status", status, data)
+	}
+	var st wireStatus
+	if err := decodeStrict(data, &st); err != nil {
+		return fmt.Errorf("admission status is not valid: %w", err)
+	}
+	switch st.Status {
+	case "valid":
+	case "revoked", "quarantined":
+		return &RefusedError{Msg: fmt.Sprintf("decision %s is %s", p.DecisionID, st.Status), Revoked: true}
+	default:
+		return fmt.Errorf("decision %s has status %q", p.DecisionID, st.Status)
+	}
+	if !st.Valid {
+		return fmt.Errorf("decision %s is not valid", p.DecisionID)
+	}
+	if st.DecisionID != p.DecisionID || st.ArtifactDigest != p.ArtifactDigest || st.Environment != p.Environment {
+		return errors.New("admission status does not match the decision (decision id, digest or environment differ)")
+	}
+	return nil
+}
+
+// ReadTokenFile reads a bearer token from a file. The value never appears in an error.
+func ReadTokenFile(path string) (string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("admission token file: %w", err)
+	}
+	tok := strings.TrimSpace(string(data))
+	if tok == "" {
+		return "", errors.New("admission token file is empty")
+	}
+	return tok, nil
 }

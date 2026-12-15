@@ -3,10 +3,14 @@ package installer_test
 import (
 	"archive/zip"
 	"context"
+	"crypto/sha256"
+	"fmt"
+	"github.com/domehahn/skpm/v2/internal/admission"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/domehahn/skpm/v2/internal/archive"
@@ -132,9 +136,9 @@ func TestResolvePathsUnknownPlatform(t *testing.T) {
 func TestInstallDryRun(t *testing.T) {
 	dir := t.TempDir()
 	ins := installer.New(nil)
-	lf := buildTestLockFile("my-skill", "1.0.0", "http://example.com/my-skill.zip", "abc123")
+	lf := buildTestLockFile("my-skill", "1.0.0", "http://example.com/my-skill.zip", strings.Repeat("a", 64))
 
-	result, err := ins.Install(context.Background(), lf, installer.Options{DryRun: true, WorkDir: dir})
+	result, err := ins.Install(context.Background(), lf, installer.Options{DryRun: true, WorkDir: dir, Admission: devAdm})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"my-skill"}, result.Skipped)
 	assert.Empty(t, result.Installed)
@@ -162,10 +166,11 @@ func TestInstallFromHTTP(t *testing.T) {
 		Name:        "test-skill",
 		Version:     "1.0.0",
 		DownloadURL: srv.URL + "/test-skill-1.0.0.zip",
+		SHA256:      fmt.Sprintf("%x", sha256.Sum256(zipData)),
 		InstalledTo: []string{"skills/test-skill"},
 	})
 
-	result, err := ins.Install(context.Background(), lf, installer.Options{WorkDir: workDir, Concurrency: 1})
+	result, err := ins.Install(context.Background(), lf, installer.Options{WorkDir: workDir, Concurrency: 1, Admission: devAdm})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"test-skill"}, result.Installed)
 	assert.FileExists(t, filepath.Join(workDir, "skills", "test-skill", "SKILL.md"))
@@ -182,11 +187,31 @@ func TestInstallSHA256Mismatch(t *testing.T) {
 	lf.Upsert(lockfile.SkillLock{
 		Name:        "skill",
 		DownloadURL: srv.URL + "/skill.zip",
-		SHA256:      "wrong-sha",
+		SHA256:      strings.Repeat("b", 64),
 		InstalledTo: []string{"skills/skill"},
 	})
 
-	_, err := ins.Install(context.Background(), lf, installer.Options{WorkDir: t.TempDir(), Concurrency: 1})
+	_, err := ins.Install(context.Background(), lf, installer.Options{WorkDir: t.TempDir(), Concurrency: 1, Admission: devAdm})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "SHA256 mismatch")
+}
+
+var devAdm = &admission.DevBypass{Environment: "development"}
+
+func TestInstallRefusesWithoutAdmission(t *testing.T) {
+	ins := installer.New(cache.New(t.TempDir()))
+	lf := buildTestLockFile("s", "1.0.0", "http://example.invalid/s.zip", strings.Repeat("a", 64))
+	_, err := ins.Install(context.Background(), lf, installer.Options{WorkDir: t.TempDir()})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "admission is mandatory")
+}
+
+func TestInstallRefusesUnpinnedDigest(t *testing.T) {
+	for _, bad := range []string{"", "abc123", strings.Repeat("A", 64), "sha256:" + strings.Repeat("a", 64)} {
+		ins := installer.New(cache.New(t.TempDir()))
+		lf := buildTestLockFile("s", "1.0.0", "http://example.invalid/s.zip", bad)
+		_, err := ins.Install(context.Background(), lf, installer.Options{WorkDir: t.TempDir(), Admission: devAdm})
+		require.Error(t, err, "digest %q", bad)
+		assert.Contains(t, err.Error(), "digest pin")
+	}
 }

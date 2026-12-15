@@ -1615,3 +1615,10 @@ For production use, sign your release artifacts and include the signature in you
 ## License
 
 MIT
+
+## Admission (skgate)
+
+skpm only installs skills that skgate admitted: signed evidence, a signed Decision Contract v1 ALLOW bound to the pinned digest and the
+environment, and a passing status re-check. Admission is always enforced and fails closed. See [docs/ADMISSION.md](docs/ADMISSION.md) for the
+contract, configuration (`SKPM_ADMISSION_URL`, `SKPM_ADMISSION_TOKEN_FILE`, `SKPM_ADMISSION_TRUSTED_KEYS_FILE`, `SKPM_EVIDENCE_DIR`), the
+development-only `--dev-skip-admission` flag and the migration notes (breaking changes).

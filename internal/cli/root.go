@@ -71,6 +71,8 @@ GitHub Copilot, and Codex. skpm installs, validates, and packages them.`,
 	root.PersistentFlags().BoolVarP(&globalVerbose, "verbose", "v", false, "Enable verbose/debug logging")
 	root.PersistentFlags().IntVar(&globalConcurrency, "concurrency", 4, "Maximum parallel downloads")
 
+	root.PersistentFlags().BoolVar(&globalDevSkipAdmission, "dev-skip-admission", false, "DEVELOPMENT ONLY: skip the skgate admission gate (refused in production, prints a warning)")
+
 	root.AddCommand(newInitCmd())
 	root.AddCommand(newConfigCmd())
 	root.AddCommand(newAddCmd())

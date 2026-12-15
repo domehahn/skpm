@@ -58,6 +58,7 @@ func TestInstallAndValidate(t *testing.T) {
 	ins := installer.New(c)
 
 	result, err := ins.Install(context.Background(), lf, installer.Options{
+		Admission:   devAdm,
 		WorkDir:     workDir,
 		Concurrency: 2,
 	})
@@ -96,7 +97,7 @@ func TestInstallFromCache(t *testing.T) {
 	c := cache.New(cacheDir)
 	ins := installer.New(c)
 	ctx := context.Background()
-	opts := installer.Options{WorkDir: t.TempDir(), Concurrency: 1}
+	opts := installer.Options{WorkDir: t.TempDir(), Concurrency: 1, Admission: devAdm}
 
 	// First install — downloads from server.
 	_, err := ins.Install(ctx, lf, opts)
@@ -105,7 +106,7 @@ func TestInstallFromCache(t *testing.T) {
 
 	// Second install — must use cache, not re-download.
 	srv.Server.Close()
-	result, err := ins.Install(ctx, lf, installer.Options{WorkDir: t.TempDir(), Concurrency: 1})
+	result, err := ins.Install(ctx, lf, installer.Options{WorkDir: t.TempDir(), Concurrency: 1, Admission: devAdm})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"example-skill"}, result.FromCache)
 }
@@ -117,15 +118,16 @@ func TestInstallDryRun(t *testing.T) {
 		Version:     "1.0.0",
 		Source:      "http",
 		DownloadURL: "http://localhost:9999/nonexistent.zip",
-		SHA256:      "deadbeef",
+		SHA256:      "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
 		InstalledTo: []string{".claude/skills/example-skill"},
 	})
 
 	workDir := t.TempDir()
 	ins := installer.New(cache.New(t.TempDir()))
 	result, err := ins.Install(context.Background(), lf, installer.Options{
-		DryRun:  true,
-		WorkDir: workDir,
+		Admission: devAdm,
+		DryRun:    true,
+		WorkDir:   workDir,
 	})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"example-skill"}, result.Skipped)
