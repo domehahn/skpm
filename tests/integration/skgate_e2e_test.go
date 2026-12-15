@@ -171,6 +171,7 @@ func TestRealSkgateAdmission(t *testing.T) {
 	t.Setenv(admission.EnvTokenFile, sg.tokenFile)
 	t.Setenv(admission.EnvTrustedKeys, sg.pubFile)
 	t.Setenv(admission.EnvEvidenceDir, evDir)
+	t.Setenv(admission.EvidenceDirOptIn, "1")
 	t.Setenv(admission.EnvEnvironment, "")
 	_ = os.Unsetenv(admission.EnvEnforceLegacy)
 	installed := func() bool {
@@ -180,7 +181,7 @@ func TestRealSkgateAdmission(t *testing.T) {
 
 	// 1. tampered evidence: skgate DENYs, skpm refuses
 	require.NoError(t, os.WriteFile(filepath.Join(evDir, sha+".json"), signEvidence(t, evPriv, evPub, "sha256:"+sha, true), 0o600))
-	err = runCLI(t, "install", "--environment", "production")
+	err = runCLI(t, "install", "--environment", "staging")
 	require.Error(t, err)
 	t.Logf("tampered evidence: %v", err)
 	assert.False(t, installed())
@@ -191,7 +192,7 @@ func TestRealSkgateAdmission(t *testing.T) {
 	badTok := filepath.Join(t.TempDir(), "tok")
 	require.NoError(t, os.WriteFile(badTok, []byte("not-the-token-not-the-token"), 0o600))
 	t.Setenv(admission.EnvTokenFile, badTok)
-	err = runCLI(t, "install", "--environment", "production")
+	err = runCLI(t, "install", "--environment", "staging")
 	require.Error(t, err)
 	t.Logf("wrong token: %v", err)
 	assert.False(t, installed())
@@ -202,7 +203,7 @@ func TestRealSkgateAdmission(t *testing.T) {
 	wrongKeys := filepath.Join(t.TempDir(), "other.pub")
 	require.NoError(t, os.WriteFile(wrongKeys, []byte(hex.EncodeToString(otherPub)+"\n"), 0o600))
 	t.Setenv(admission.EnvTrustedKeys, wrongKeys)
-	err = runCLI(t, "install", "--environment", "production")
+	err = runCLI(t, "install", "--environment", "staging")
 	require.Error(t, err)
 	t.Logf("wrong trusted key: %v", err)
 	assert.False(t, installed())
@@ -215,12 +216,12 @@ func TestRealSkgateAdmission(t *testing.T) {
 	assert.False(t, installed())
 
 	// 5. valid signed evidence: real signed ALLOW decision, installed
-	require.NoError(t, runCLI(t, "install", "--environment", "production"))
+	require.NoError(t, runCLI(t, "install", "--environment", "staging"))
 	require.True(t, installed(), "real skgate ALLOW must install")
 	require.FileExists(t, filepath.Join(cacheDir, sha+".zip"))
 
 	// 6. revoke the artifact in skgate; the cached package must be refused and purged
-	req, _ := http.NewRequest("POST", sg.url+"/api/v1/revocations", strings.NewReader(`{"digest":"sha256:`+sha+`","environment":"production","reason":"e2e"}`))
+	req, _ := http.NewRequest("POST", sg.url+"/api/v1/revocations", strings.NewReader(`{"digest":"sha256:`+sha+`","environment":"staging","reason":"e2e"}`))
 	req.Header.Set("Authorization", "Bearer "+sg.token)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := http.DefaultClient.Do(req)
@@ -228,7 +229,7 @@ func TestRealSkgateAdmission(t *testing.T) {
 	resp.Body.Close()
 	require.Equal(t, 201, resp.StatusCode)
 	require.NoError(t, os.RemoveAll(filepath.Join(project, "skills")))
-	err = runCLI(t, "install", "--environment", "production")
+	err = runCLI(t, "install", "--environment", "staging")
 	require.Error(t, err)
 	t.Logf("revoked: %v", err)
 	assert.False(t, installed())

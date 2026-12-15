@@ -2,12 +2,12 @@ package cli
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/domehahn/skpm/v2/internal/admission"
 	"github.com/domehahn/skpm/v2/internal/config"
@@ -30,9 +30,17 @@ func newAdmitter(cmd *cobra.Command, cfg *config.Config, envFlag string) (admiss
 		}
 		return b, environment, nil
 	}
-	ev := admission.Chain{
-		admission.DirEvidence{Dir: envOr(admission.EnvEvidenceDir)},
-		registryEvidence{cfg: cfg},
+	dir, derr := admission.EvidenceDirFromEnv(environment)
+	if derr != nil {
+		return nil, environment, &AdmissionError{Message: derr.Error()}
+	}
+	// Production path: resolve by policy through the registry, fetch the signed evidence by digest, verify it locally. The manual evidence
+	// directory is an explicit test/offline option only (refused in production, needs an opt-in) and is consulted only when the registry
+	// cannot serve evidence at all; a registry that answers (even with a refusal) is final.
+	ev := admission.Chain{forgeEvidence{cfg: cfg}}
+	if dir != "" {
+		fmt.Fprintf(cmd.ErrOrStderr(), "WARNING: evidence is read from %s (%s): test/offline option, not a production path\n", admission.EnvEvidenceDir, dir)
+		ev = append(ev, admission.DirEvidence{Dir: dir})
 	}
 	g, err := admission.NewGateFromEnv(environment, cfg.CacheDir, ev)
 	if err != nil {
@@ -45,67 +53,62 @@ func envOr(name string) string {
 	return strings.TrimSpace(os.Getenv(name))
 }
 
-// registryEvidence fetches the signed security-evidence DSSE envelope the registry serves as an attestation of the exact version.
-type registryEvidence struct{ cfg *config.Config }
+// forgeEvidence fetches the signed security-evidence DSSE envelope from a SkillForge registry by digest and verifies it locally:
+//
+//	resolve the pinned version by the registry's verified-evidence policy -> the registry must answer with the lockfile's package digest and an
+//	evidence reference -> GET the envelope by that digest with the consumer credentials -> sha256(bytes) == digest, DSSE signature by a locally
+//	trusted evidence key, signed subject == pin, not expired.
+//
+// The unmodified bytes are then forwarded to skgate. Every HTTP answer (401/403/404/409/410/...) is final: only a registry without the evidence
+// capability yields ErrNoEvidence, and only a transport failure yields ErrUnavailable.
+type forgeEvidence struct{ cfg *config.Config }
 
-func (r registryEvidence) Evidence(ctx context.Context, s admission.Subject) (json.RawMessage, error) {
+func (f forgeEvidence) Evidence(ctx context.Context, s admission.Subject) (json.RawMessage, error) {
 	src := s.Source
 	if src == "" {
-		src = r.cfg.DefaultRegistry
+		src = f.cfg.DefaultRegistry
 	}
 	if src == "" || src == "local" {
 		return nil, admission.ErrNoEvidence
 	}
-	reg, err := registry.New(src, r.cfg)
+	reg, err := registry.New(src, f.cfg)
 	if err != nil {
 		return nil, fmt.Errorf("registry for evidence: %w", err)
 	}
-	ar, ok := reg.(registry.AttestationRegistry)
+	er, ok := reg.(registry.EvidenceRegistry)
 	if !ok {
 		return nil, admission.ErrNoEvidence
 	}
-	recs, err := ar.ListAttestations(ctx, registry.SkillVersionRef{Namespace: s.Namespace, Name: s.Name, Version: s.Version})
+	keys, err := admission.LoadEvidenceKeys()
 	if err != nil {
-		if strings.Contains(err.Error(), "HTTP 4") || strings.Contains(err.Error(), "does not support") {
-			return nil, fmt.Errorf("%w: %v", admission.ErrNoEvidence, err)
-		}
-		return nil, fmt.Errorf("%w: %v", admission.ErrUnavailable, err)
+		return nil, err
 	}
-	var found json.RawMessage
-	for _, rec := range recs {
-		if rec.Digest != "" && strings.TrimPrefix(rec.Digest, "sha256:") != s.Digest {
-			continue
-		}
-		if admission.ValidateEvidenceEnvelope(rec.Predicate) != nil || !evidenceSubjectIs(rec.Predicate, s.Digest) {
-			continue
-		}
-		found = rec.Predicate // the latest matching record wins
+	ref := registry.SkillRef{Namespace: s.Namespace, Name: s.Name}
+	res, err := er.ResolveVerified(ctx, ref, s.Version)
+	if err != nil {
+		return nil, wrapForgeErr(err)
 	}
-	if found == nil {
-		return nil, admission.ErrNoEvidence
+	if res.Version != s.Version {
+		return nil, fmt.Errorf("registry resolved %s to version %s, not the pinned version", s, res.Version)
 	}
-	return found, nil
+	if res.SHA256 != s.Digest {
+		return nil, fmt.Errorf("registry resolves %s to package sha256:%s, the lockfile pins sha256:%s", s, res.SHA256, s.Digest)
+	}
+	body, err := er.FetchEvidence(ctx, registry.SkillVersionRef{Namespace: s.Namespace, Name: s.Name, Version: s.Version}, res.EvidenceDigest)
+	if err != nil {
+		return nil, wrapForgeErr(err)
+	}
+	if err := admission.VerifyEvidenceDelivery(body, res.EvidenceDigest, s.Digest, keys, time.Now()); err != nil {
+		return nil, fmt.Errorf("evidence delivered for %s is refused: %w", s, err)
+	}
+	return json.RawMessage(body), nil
 }
 
-// evidenceSubjectIs is a cheap pre-filter (skgate performs the authoritative check): the signed payload must name the pinned digest.
-func evidenceSubjectIs(envJSON []byte, digest string) bool {
-	var env admission.Envelope
-	if json.Unmarshal(envJSON, &env) != nil {
-		return false
+func wrapForgeErr(err error) error {
+	if errors.Is(err, registry.ErrTransport) {
+		return fmt.Errorf("%w: %v", admission.ErrUnavailable, err)
 	}
-	raw, err := base64.StdEncoding.DecodeString(env.Payload)
-	if err != nil {
-		return false
-	}
-	var p struct {
-		Subject struct {
-			Digest string `json:"digest"`
-		} `json:"subject"`
-	}
-	if json.Unmarshal(raw, &p) != nil {
-		return false
-	}
-	return strings.TrimPrefix(p.Subject.Digest, "sha256:") == digest
+	return err
 }
 
 var errNoLocalAdmission = errors.New("this source carries no package digest or signed evidence and cannot be admitted")

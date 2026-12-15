@@ -69,6 +69,8 @@ func NewSkillForgeRegistry(name string, rc config.RegistryConfig) *GenericHTTPRe
 		// generic attestation endpoints (type/digest/predicate) are what
 		// this maps to — see SkillForge's
 		// /artifacts/{kind}/{namespace}/{name}/versions/{version}/attestations.
+		// Digest-bound retrieval of the signed evidence envelope (SkillForge evidence contract); needs the consumer role.
+		"evidence":     "/api/v1/skills/{namespace}/{name}/versions/{version}/evidence/{digest}",
 		"attest":       "/api/v1/artifacts/skill/{namespace}/{name}/versions/{version}/attestations",
 		"attestations": "/api/v1/artifacts/skill/{namespace}/{name}/versions/{version}/attestations",
 	}
