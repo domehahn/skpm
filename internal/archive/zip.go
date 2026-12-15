@@ -201,8 +201,11 @@ func writeEntry(f *zip.File, outPath string) error {
 	return nil
 }
 
-// Extract opens zipPath and extracts it into destDir via ExtractReader.
+// Extract opens zipPath and extracts it into destDir via ExtractReader (ZIP) or ExtractTarGz (gzip-compressed tar, e.g. skil's .tgz packages).
 func Extract(zipPath, destDir, prefix string) error {
+	if isGzip(zipPath) {
+		return ExtractTarGz(zipPath, destDir, prefix)
+	}
 	r, err := zip.OpenReader(zipPath)
 	if err != nil {
 		return err

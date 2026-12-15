@@ -5,10 +5,17 @@ skpm refuses to materialize a skill that skgate has not admitted. Admission is *
 ## What is checked, per skill, before anything is extracted
 
 1. The lockfile pin is a valid lowercase hex `sha256` (an entry without a digest is refused).
-2. The signed security evidence for exactly that digest is obtained: a DSSE envelope of payload type
-   `application/vnd.skil.security-evidence.v1+json` that was delivered with the package, either as a registry attestation of the version
-   (`AttestationRegistry.ListAttestations`; the record's predicate must be the envelope and its signed subject must name the pinned digest) or
-   out of band as `$SKPM_EVIDENCE_DIR/<sha256-hex>.json`. No evidence: refuse.
+2. The signed security evidence for exactly that digest is **fetched from the registry by digest and verified locally** (SkillForge evidence contract):
+   1. the pinned version is resolved by the registry's `verified-evidence` policy (`GET /api/v1/skills/{ns}/{name}/resolve?constraint=<pinned version>`):
+      the registry must answer with that version, the lockfile's package sha256 and an evidence reference (`evidence_digest`); an ineligible version
+      (unsigned, no accepted evidence, yanked, signer revoked) is refused, never replaced by another one; `latest` is never used as a pointer;
+   2. `GET .../versions/{version}/evidence/{evidence_digest}` with the registry credentials (the consumer token; role `consumer` in the namespace);
+   3. `sha256(body) == evidence_digest` (replaced or tampered evidence is refused), the body is a DSSE envelope of payload type
+      `application/vnd.skil.security-evidence.v1+json`, a signature verifies against a key in `SKPM_EVIDENCE_TRUSTED_KEYS_FILE` (the registry is a transport,
+      not a root of trust), the signed subject digest is the lockfile pin, `expires_at` is present and in the future;
+   4. the **unchanged bytes** are forwarded to skgate, which repeats the authoritative verification with its own trust roots.
+   Every HTTP answer of the registry (401, 403, 404, 409, 410, 5xx) is final. Only a registry without the evidence capability yields "no evidence",
+   and only a transport failure may fall under the offline policy below. `SKPM_EVIDENCE_DIR` is **not** a production path: see "Evidence directory".
 3. `POST {SKPM_ADMISSION_URL}/api/v1/evaluate` with
    `{"subject":{"name","version","digest":"sha256:<hex>"},"environment":"<env>","evidence":{"subject_digest":"sha256:<hex>","security_evidence":<envelope>}}`
    and `Authorization: Bearer <token>`. skpm does not claim any assurance fact itself; skgate derives them from the signed evidence.
@@ -37,7 +44,7 @@ the signed evidence, so the evidence must be produced for that same digest.
 |---|---|
 | `install`, `ci`, `update --install`, `bulk-update --install`, `upgrade --install` (all go through `install`); lockfile-only edits (`rollback`, `copy`, `move`, ...) change pins but materialize nothing | gated in `installer.Install` (mandatory `Options.Admission`) |
 | `add <name>` (registry) | gated after download and before extraction and before the lockfile pin is written |
-| `import <zip>` | gated; evidence must be in `$SKPM_EVIDENCE_DIR` |
+| `import <zip>` | gated; there is no registry for a local bundle, so evidence must come from the explicit `SKPM_EVIDENCE_DIR` test/offline option (non-production only) |
 | `add ./dir`, `add --ref`, `unpack <tarball>` | cannot be admitted (no digest, no signed evidence): refused unless `--dev-skip-admission` (development only) |
 | `fetch` | fills the cache only; requires a digest pin; the cache is never trusted by itself (see below) |
 | `clone`, `diff` | download for inspection/editing, do not install |
@@ -58,6 +65,17 @@ error)**, a previously verified decision stored under `<cache>/admission/` may b
 unexpired) and its last successful status check is at most that old. HTTP errors, denials and revocations are never served from the record; a
 revocation deletes it. The record file is not trusted: only the signed envelope and the time of the last check are read from it.
 
+## Evidence directory
+
+`SKPM_EVIDENCE_DIR` (files `<sha256-hex>.json`) used to be the only way to feed evidence. It is now an explicit test/offline option: it needs
+`SKPM_ALLOW_EVIDENCE_DIR=1`, prints a warning, is consulted only when the registry cannot serve evidence at all (never to override a registry answer),
+and is **refused** (`AdmissionError`, before any network call) when the environment is `production`/`prod` (flag, `SKPM_ENVIRONMENT` or `ci --production`).
+
+## Packages: tgz
+
+skil builds deterministic `.tgz` packages and SkillForge serves exactly those bytes, so the installer unpacks gzip-compressed tar archives with the same
+hardening as ZIP (contained paths, regular files only, case collisions, entry/size limits). The digest pinned and admitted is the sha256 of the archive.
+
 ## Configuration
 
 | Variable | Meaning |
@@ -67,7 +85,8 @@ revocation deletes it. The record file is not trusted: only the signed envelope 
 | `SKPM_ADMISSION_TRUSTED_KEYS_FILE` | hex Ed25519 public keys of skgate's decision key(s), one per line, `#` comments (the `.pub` file of `skgate keygen`). Required. Rotation: add the new key first, remove the old one after its last decision expired. |
 | `SKPM_ADMISSION_TIMEOUT` | request timeout, default `10s`, max `2m`. |
 | `SKPM_ADMISSION_OFFLINE_MAX_AGE` | see above, default off. |
-| `SKPM_EVIDENCE_DIR` | directory with `<sha256-hex>.json` evidence envelopes. |
+| `SKPM_EVIDENCE_TRUSTED_KEYS_FILE` | Ed25519 public keys (hex or base64, one per line) evidence may be signed by (the evidence signing key skgate and the SkillForge namespace trust). Required for registry delivery. |
+| `SKPM_EVIDENCE_DIR` + `SKPM_ALLOW_EVIDENCE_DIR=1` | explicit test/offline option, see below. Refused when the environment is production. |
 | `SKPM_ENVIRONMENT` / `--environment` | environment the decision must be bound to; default `development`. |
 
 Known limit: skgate stamps `audience: "skrun"` into every decision; skpm requires exactly that value because skgate issues no other audience.
@@ -84,6 +103,8 @@ or bundles. Do not use it in CI.
 * Without `SKPM_ADMISSION_URL`, token and trusted keys, install/ci/add/import now **fail** (they used to continue as if allowed, unless
   `--require-admission` or `production`). `--require-admission` is a deprecated no-op (always on).
 * `SKPM_ADMISSION_URL` is now the skgate base URL (the old full endpoint form is still accepted).
+* Evidence is fetched from SkillForge by digest and verified with `SKPM_EVIDENCE_TRUSTED_KEYS_FILE` (new, required); the registry credentials must hold the `consumer` role.
+* `SKPM_EVIDENCE_DIR` needs `SKPM_ALLOW_EVIDENCE_DIR=1` and is refused in production; the registry attestation list is no longer used as an evidence source (it is not digest-bound).
 * New required: `SKPM_ADMISSION_TOKEN_FILE` or `SKPM_ADMISSION_TOKEN`, `SKPM_ADMISSION_TRUSTED_KEYS_FILE`, and signed evidence per package.
 * `--environment` default is `$SKPM_ENVIRONMENT` or `development` (flag added to `add` and `import`).
 * Request body changed from `{name,version,package_digest,...}` to skgate's `{subject,environment,evidence}`; decision names `REVIEW`/`REASSESS` are

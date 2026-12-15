@@ -158,4 +158,3 @@ func EvidenceDirFromEnv(environment string) (string, error) {
 	}
 	return dir, nil
 }
-

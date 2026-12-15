@@ -407,6 +407,30 @@ func TestStatusChecks(t *testing.T) {
 		_, err := newGate(t, g, goodEvidence).Admit(context.Background(), subj)
 		require.Error(t, err)
 	})
+	t.Run("status answer bound to another nonce (replay)", func(t *testing.T) {
+		g := fakegate.New(t)
+		g.StatusMutate = func(st map[string]any) { st["nonce"] = strings.Repeat("a", 32) }
+		_, err := newGate(t, g, goodEvidence).Admit(context.Background(), subj)
+		require.ErrorContains(t, err, "nonce")
+	})
+	t.Run("stale status answer", func(t *testing.T) {
+		g := fakegate.New(t)
+		g.StatusMutate = func(st map[string]any) {
+			old := time.Now().UTC().Add(-10 * time.Minute)
+			st["issued_at"], st["expires_at"] = old.Format(time.RFC3339), old.Add(30*time.Second).Format(time.RFC3339)
+		}
+		_, err := newGate(t, g, goodEvidence).Admit(context.Background(), subj)
+		require.ErrorContains(t, err, "freshness")
+	})
+	t.Run("unsigned status answer", func(t *testing.T) {
+		g := fakegate.New(t)
+		g.StatusHook = func(w http.ResponseWriter) bool {
+			_, _ = w.Write([]byte(`{"decision_id":"dec-1","status":"valid","valid":true,"checked_at":"2026-01-01T00:00:00Z"}`))
+			return true
+		}
+		_, err := newGate(t, g, goodEvidence).Admit(context.Background(), subj)
+		require.ErrorContains(t, err, "not signed")
+	})
 	t.Run("status 503 and timeout", func(t *testing.T) {
 		g := fakegate.New(t)
 		g.StatusHook = func(w http.ResponseWriter) bool { w.WriteHeader(503); return true }

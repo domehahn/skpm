@@ -7,6 +7,9 @@ package admission
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -150,6 +153,10 @@ func isLoopback(host string) bool {
 
 func (c *Client) endpoint(path string) string {
 	u := *c.base
+	if i := strings.IndexByte(path, '?'); i >= 0 {
+		u.RawQuery = path[i+1:]
+		path = path[:i]
+	}
 	u.Path = u.Path + path
 	return u.String()
 }
@@ -232,6 +239,7 @@ type wireDecision struct {
 	PolicyName     string          `json:"policy_name"`
 	PolicyDigest   string          `json:"policy_digest"`
 	EvidenceDigest string          `json:"evidence_digest"`
+	TreeDigest     string          `json:"tree_digest,omitempty"`
 	EvaluatedAt    string          `json:"evaluated_at"`
 	ExpiresAt      string          `json:"expires_at"`
 	Issuer         string          `json:"issuer"`
@@ -309,6 +317,18 @@ func (c *Client) Evaluate(ctx context.Context, s Subject, environment string, ev
 	if err := p.Expect(s.FullDigest(), environment); err != nil {
 		return nil, err
 	}
+	// The decision binds what skrun runs. When the signed evidence carries a tree digest, the decision must be bound to exactly that tree
+	// (artifact_digest) and name the archive (package_digest); without one it is bound to the archive itself.
+	if tree := evidenceTreeDigest(evidence); tree != "" {
+		if p.ArtifactDigest != tree || p.PackageDigest != s.FullDigest() {
+			return nil, fmt.Errorf("decision binds %s (package %s) but the signed evidence maps %s to tree %s", p.ArtifactDigest, p.PackageDigest, s.FullDigest(), tree)
+		}
+		if out.TreeDigest != "" && out.TreeDigest != tree {
+			return nil, errors.New("response tree_digest differs from the signed evidence")
+		}
+	} else if p.PackageDigest != "" {
+		return nil, errors.New("decision names a package digest but the evidence carries no tree digest")
+	}
 	if out.DecisionID != p.DecisionID {
 		return nil, errors.New("decision_id of the response differs from the signed decision_id")
 	}
@@ -316,6 +336,44 @@ func (c *Client) Evaluate(ctx context.Context, s Subject, environment string, ev
 		return nil, errors.New("response subject digest differs from the requested digest")
 	}
 	return &Verified{Payload: p, Envelope: *out.SignedDecision}, nil
+}
+
+// evidenceTreeDigest returns the signed subject.tree_digest of a DSSE evidence envelope ("" if none or unreadable; the signature is verified
+// by the evidence provider before and by skgate after).
+func evidenceTreeDigest(evidence json.RawMessage) string {
+	var env Envelope
+	if json.Unmarshal(evidence, &env) != nil {
+		return ""
+	}
+	raw, err := base64.StdEncoding.DecodeString(env.Payload)
+	if err != nil {
+		return ""
+	}
+	var p struct {
+		Subject struct {
+			TreeDigest string `json:"tree_digest"`
+		} `json:"subject"`
+	}
+	if json.Unmarshal(raw, &p) != nil {
+		return ""
+	}
+	return p.Subject.TreeDigest
+}
+
+// decodeStrictLoose decodes the unsigned wrapper of a status answer: duplicate members and trailing data are refused, unknown unsigned members are
+// ignored (they are not trusted anyway).
+func decodeStrictLoose(data []byte, v any) error {
+	if err := rejectDuplicateKeys(data); err != nil {
+		return err
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if err := dec.Decode(v); err != nil {
+		return err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return errors.New("trailing data after JSON document")
+	}
+	return nil
 }
 
 func reasonText(rs []wireReason) string {
@@ -329,29 +387,92 @@ func reasonText(rs []wireReason) string {
 	return " (" + strings.Join(parts, "; ") + ")"
 }
 
+// wireStatus is the unsigned envelope around the signed status. Only SignedStatus is trusted; the other members are for humans.
 type wireStatus struct {
+	DecisionID   string    `json:"decision_id"`
+	Status       string    `json:"status"`
+	Valid        bool      `json:"valid"`
+	CheckedAt    string    `json:"checked_at"`
+	SignedStatus *Envelope `json:"signed_status"`
+}
+
+// StatusPayload is the signed content of a status answer (skgate internal/contract.StatusPayload).
+type StatusPayload struct {
+	SchemaVersion  string `json:"schema_version"`
 	DecisionID     string `json:"decision_id"`
 	Status         string `json:"status"`
 	Valid          bool   `json:"valid"`
-	ArtifactDigest string `json:"artifact_digest"`
-	Environment    string `json:"environment"`
+	ArtifactDigest string `json:"artifact_digest,omitempty"`
+	Environment    string `json:"environment,omitempty"`
+	Nonce          string `json:"nonce"`
+	IssuedAt       string `json:"issued_at"`
 	ExpiresAt      string `json:"expires_at"`
-	CheckedAt      string `json:"checked_at"`
+	IssuedBy       string `json:"issued_by"`
+	KeyID          string `json:"key_id"`
 }
+
+const (
+	// StatusPayloadType and StatusSchemaVersion are skgate's signed status contract.
+	StatusPayloadType   = "application/vnd.skgate.status.v1+json"
+	StatusSchemaVersion = "skgate.status/v1"
+	// statusFreshness is how old a status answer may be when received; statusSkew is the clock skew tolerated on top.
+	statusFreshness = 30 * time.Second
+	statusSkew      = 60 * time.Second
+)
 
 // CheckStatus re-checks a decision against skgate's revocation state. Anything but status "valid" bound to the same decision, digest and
 // environment is a refusal; revoked and quarantined are reported as such.
 func (c *Client) CheckStatus(ctx context.Context, p *SignedPayload) error {
-	data, status, err := c.do(ctx, http.MethodGet, "/api/v1/decisions/"+url.PathEscape(p.DecisionID)+"/status", nil)
+	nb := make([]byte, 16)
+	if _, err := rand.Read(nb); err != nil {
+		return fmt.Errorf("status nonce: %w", err)
+	}
+	nonce := hex.EncodeToString(nb)
+	data, status, err := c.do(ctx, http.MethodGet, "/api/v1/decisions/"+url.PathEscape(p.DecisionID)+"/status?nonce="+nonce, nil)
 	if err != nil {
 		return err
 	}
-	if status != http.StatusOK {
+	// skgate answers 200 also for non-valid statuses (and 404 "unknown"); only the signed answer decides.
+	if status != http.StatusOK && status != http.StatusNotFound {
 		return httpError("admission status", status, data)
 	}
-	var st wireStatus
-	if err := decodeStrict(data, &st); err != nil {
+	var wire wireStatus
+	if err := decodeStrictLoose(data, &wire); err != nil {
 		return fmt.Errorf("admission status is not valid: %w", err)
+	}
+	if wire.SignedStatus == nil {
+		return errors.New("admission status is not signed (unsigned status answers are not accepted)")
+	}
+	raw, err := verifyEnvelopeSig(*wire.SignedStatus, c.keys, StatusPayloadType)
+	if err != nil {
+		return fmt.Errorf("admission status: %w", err)
+	}
+	if err := rejectDuplicateKeys(raw); err != nil {
+		return fmt.Errorf("admission status payload: %w", err)
+	}
+	var st StatusPayload
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&st); err != nil {
+		return fmt.Errorf("admission status payload: %w", err)
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return errors.New("admission status payload: trailing data")
+	}
+	if st.SchemaVersion != StatusSchemaVersion {
+		return fmt.Errorf("status schema_version %q is not %q", st.SchemaVersion, StatusSchemaVersion)
+	}
+	if st.Nonce != nonce {
+		return errors.New("status answer is bound to another nonce (replayed answer)")
+	}
+	issued, err1 := time.Parse(time.RFC3339, st.IssuedAt)
+	exp, err2 := time.Parse(time.RFC3339, st.ExpiresAt)
+	if err1 != nil || err2 != nil {
+		return errors.New("status answer has no valid issued_at/expires_at")
+	}
+	now := c.now()
+	if issued.After(now.Add(statusSkew)) || now.Sub(issued) > statusFreshness+statusSkew || !now.Before(exp.Add(statusSkew)) {
+		return errors.New("status answer is outside its freshness window")
 	}
 	switch st.Status {
 	case "valid":
@@ -363,7 +484,7 @@ func (c *Client) CheckStatus(ctx context.Context, p *SignedPayload) error {
 	if !st.Valid {
 		return fmt.Errorf("decision %s is not valid", p.DecisionID)
 	}
-	if st.DecisionID != p.DecisionID || st.ArtifactDigest != p.ArtifactDigest || st.Environment != p.Environment {
+	if wire.DecisionID != p.DecisionID || st.DecisionID != p.DecisionID || st.ArtifactDigest != p.AdmissionDigest() || st.Environment != p.Environment {
 		return errors.New("admission status does not match the decision (decision id, digest or environment differ)")
 	}
 	return nil
