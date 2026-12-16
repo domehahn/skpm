@@ -31,7 +31,7 @@ M = [
     ("registry: fork accepted (previous digest not chained)", F, "case b.PreviousDigest != cur.Digest:", "case false:", SEL),
     ("registry: corrupt state accepted", F, "if err := d.Decode(&s); err != nil || s.Version < 1 || s.Digest == \"\" {", "if false {", SEL),
     ("registry: a non evidence-provider key is trusted", F, "if k.Purpose != purposeEvidenceProvider || k.Algorithm != \"ed25519\" {", "if k.Algorithm != \"ed25519\" {", SEL),
-    ("registry: key before not_before trusted", F, "now.Before(t) {", "false {", SEL),
+    ("registry: key before not_before trusted", F, "if t, err := time.Parse(time.RFC3339, k.NotBefore); err != nil || now.Before(t) {", "if false {", SEL),
     ("registry: key after not_after trusted", F, "if t, err := time.Parse(time.RFC3339, k.NotAfter); err != nil || !now.Before(t) {", "if false {", SEL),
     ("registry: a registry without a usable key accepted", F, "if len(keys) == 0 {\n\t\treturn nil, errors.New(\"the trust registry holds no usable", "if false {\n\t\treturn nil, errors.New(\"the trust registry holds no usable", SEL),
     ("production: the plain key file accepted", F, "if os.Getenv(EnvEvidenceKeys) != \"\" {", "if false {", SEL),
