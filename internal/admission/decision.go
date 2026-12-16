@@ -50,12 +50,15 @@ type Signature struct {
 
 // SignedPayload is the signed content of a decision (skgate internal/contract.Payload).
 type SignedPayload struct {
-	SchemaVersion  string        `json:"schema_version"`
-	DecisionID     string        `json:"decision_id"`
-	Decision       string        `json:"decision"`
-	Environment    string        `json:"environment"`
-	Audience       string        `json:"audience"`
-	ArtifactDigest string        `json:"artifact_digest"`
+	SchemaVersion  string `json:"schema_version"`
+	DecisionID     string `json:"decision_id"`
+	Decision       string `json:"decision"`
+	Environment    string `json:"environment"`
+	Audience       string `json:"audience"`
+	ArtifactDigest string `json:"artifact_digest"`
+	// PackageDigest is present exactly when ArtifactDigest is the digest of the unpacked tree (skil subject.tree_digest, S-18): it then
+	// is the archive digest, the key skgate uses for admission, revocation and status.
+	PackageDigest  string        `json:"package_digest,omitempty"`
 	PolicyName     string        `json:"policy_name"`
 	PolicyDigest   string        `json:"policy_digest"`
 	EvidenceDigest string        `json:"evidence_digest,omitempty"`
@@ -123,6 +126,35 @@ func pae(payloadType string, payload []byte) []byte {
 	fmt.Fprintf(&b, "DSSEv1 %d %s %d ", len(payloadType), payloadType, len(payload))
 	b.Write(payload)
 	return b.Bytes()
+}
+
+// verifyEnvelopeSig checks a DSSE envelope of the given payload type: canonical base64 and an Ed25519 signature by a trusted key over the PAE
+// of the raw payload. It returns the raw payload.
+func verifyEnvelopeSig(env Envelope, keys TrustedKeys, payloadType string) ([]byte, error) {
+	if len(keys) == 0 {
+		return nil, errors.New("no trusted skgate keys configured")
+	}
+	if env.PayloadType != payloadType {
+		return nil, fmt.Errorf("payloadType %q is not %q", env.PayloadType, payloadType)
+	}
+	raw, err := base64.StdEncoding.Strict().DecodeString(env.Payload)
+	if err != nil {
+		return nil, errors.New("payload is not canonical base64")
+	}
+	for _, s := range env.Signatures {
+		pub, ok := keys[s.KeyID]
+		if !ok {
+			continue
+		}
+		sig, err := base64.StdEncoding.Strict().DecodeString(s.Sig)
+		if err != nil || len(sig) != ed25519.SignatureSize {
+			continue
+		}
+		if ed25519.Verify(pub, pae(env.PayloadType, raw), sig) {
+			return raw, nil
+		}
+	}
+	return nil, errors.New("signature does not verify against any trusted skgate key")
 }
 
 // VerifyDecision checks a Decision Contract v1 envelope: signature by a trusted key over the PAE of the raw payload bytes, strict payload,
@@ -205,13 +237,21 @@ func VerifyDecision(env Envelope, keys TrustedKeys, now time.Time) (*SignedPaylo
 
 // Expect binds a verified payload to the exact artifact digest ("sha256:<hex>") and environment the caller is acting on.
 func (p *SignedPayload) Expect(digest, environment string) error {
-	if p.ArtifactDigest != digest {
-		return fmt.Errorf("decision is bound to artifact %s, not %s", p.ArtifactDigest, digest)
+	if p.AdmissionDigest() != digest {
+		return fmt.Errorf("decision is bound to artifact %s, not %s", p.AdmissionDigest(), digest)
 	}
 	if p.Environment != environment {
 		return fmt.Errorf("decision is for environment %q, not %q", p.Environment, environment)
 	}
 	return nil
+}
+
+// AdmissionDigest is the archive digest the decision was made for: package_digest when artifact_digest is a tree digest, else artifact_digest.
+func (p *SignedPayload) AdmissionDigest() string {
+	if p.PackageDigest != "" {
+		return p.PackageDigest
+	}
+	return p.ArtifactDigest
 }
 
 // Expiry returns the decision's expiry time.

@@ -221,17 +221,30 @@ func (g *Gate) status(w http.ResponseWriter, r *http.Request) {
 		Environment string                  `json:"environment"`
 	}
 	_ = json.Unmarshal(last.Body, &req)
+	nonce := r.URL.Query().Get("nonce")
+	if len(nonce) < 16 || len(nonce) > 128 {
+		w.WriteHeader(400)
+		return
+	}
 	kind := g.StatusKind
 	if kind == "" {
 		kind = "valid"
 	}
-	st := map[string]any{"decision_id": r.PathValue("id"), "status": kind, "valid": kind == "valid", "artifact_digest": req.Subject.Digest,
-		"environment": req.Environment, "expires_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339), "checked_at": time.Now().UTC().Format(time.RFC3339)}
+	now := time.Now().UTC().Truncate(time.Second)
+	st := map[string]any{"schema_version": "skgate.status/v1", "decision_id": r.PathValue("id"), "status": kind, "valid": kind == "valid",
+		"artifact_digest": req.Subject.Digest, "environment": req.Environment, "nonce": nonce,
+		"issued_at": now.Format(time.RFC3339), "expires_at": now.Add(30 * time.Second).Format(time.RFC3339),
+		"issued_by": "skgate-test", "key_id": admission.KeyID(g.Pub)}
 	if g.StatusMutate != nil {
 		g.StatusMutate(st)
 	}
+	raw, _ := json.Marshal(st)
+	const ptype = "application/vnd.skgate.status.v1+json"
+	sig := ed25519.Sign(g.Priv, pae(ptype, raw))
+	env := map[string]any{"payloadType": ptype, "payload": base64.StdEncoding.EncodeToString(raw),
+		"signatures": []map[string]string{{"keyid": admission.KeyID(g.Pub), "sig": base64.StdEncoding.EncodeToString(sig)}}}
 	if kind == "unknown" {
 		w.WriteHeader(404)
 	}
-	_ = json.NewEncoder(w).Encode(st)
+	_ = json.NewEncoder(w).Encode(map[string]any{"decision_id": r.PathValue("id"), "status": kind, "valid": kind == "valid", "checked_at": now.Format(time.RFC3339), "signed_status": env})
 }

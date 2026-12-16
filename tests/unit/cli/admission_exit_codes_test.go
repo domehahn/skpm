@@ -60,6 +60,7 @@ func newAdmEnv(t *testing.T) *admEnv {
 	t.Setenv(admission.EnvTokenFile, e.gate.TokenFile(t))
 	t.Setenv(admission.EnvTrustedKeys, e.gate.KeysFile(t))
 	t.Setenv(admission.EnvEvidenceDir, e.evDir)
+	t.Setenv(admission.EvidenceDirOptIn, "1")
 	t.Setenv(admission.EnvToken, "")
 	t.Setenv(admission.EnvEnvironment, "")
 	t.Setenv(admission.EnvEnforceLegacy, "")
@@ -92,7 +93,7 @@ func requireAdmissionError(t *testing.T, err error) {
 
 func TestInstallAdmitted(t *testing.T) {
 	e := newAdmEnv(t)
-	_, _, err := run(t, "install", "--environment", "production")
+	_, _, err := run(t, "install", "--environment", "staging")
 	require.NoError(t, err)
 	assert.True(t, e.installed())
 	id, err := os.ReadFile(filepath.Join(e.dir, "skills", "demo", ".skpm-installed.json"))
@@ -145,7 +146,7 @@ func TestInstallRefusals(t *testing.T) {
 	for name, mut := range cases {
 		e := newAdmEnv(t)
 		mut(e.gate)
-		_, _, err := run(t, "install", "--environment", "production")
+		_, _, err := run(t, "install", "--environment", "staging")
 		requireAdmissionError(t, err)
 		assert.False(t, e.installed(), name)
 	}
@@ -154,7 +155,7 @@ func TestInstallRefusals(t *testing.T) {
 func TestInstallMissingEvidenceFailsClosed(t *testing.T) {
 	e := newAdmEnv(t)
 	require.NoError(t, os.Remove(filepath.Join(e.evDir, e.sha+".json")))
-	_, _, err := run(t, "install", "--environment", "production")
+	_, _, err := run(t, "install", "--environment", "staging")
 	requireAdmissionError(t, err)
 	assert.False(t, e.installed())
 	assert.Equal(t, 0, e.gate.Count())
@@ -162,20 +163,17 @@ func TestInstallMissingEvidenceFailsClosed(t *testing.T) {
 
 func TestCIUsesTheSameGate(t *testing.T) {
 	e := newAdmEnv(t)
-	e.gate.OuterDecision = "DENY"
+	// ci --production is a production environment: the manual evidence directory is refused there, before any network call.
 	_, _, err := run(t, "ci", "--production")
 	requireAdmissionError(t, err)
+	assert.Contains(t, err.Error(), "refused in production")
 	assert.False(t, e.installed())
-
-	e.gate.OuterDecision = ""
-	_, _, err = run(t, "ci", "--production", "--no-verify")
-	require.NoError(t, err)
-	assert.True(t, e.installed())
+	assert.Equal(t, 0, e.gate.Count())
 }
 
 func TestCachedPackageIsRevalidatedAndRevokedIsPurged(t *testing.T) {
 	e := newAdmEnv(t)
-	_, _, err := run(t, "install", "--environment", "production")
+	_, _, err := run(t, "install", "--environment", "staging")
 	require.NoError(t, err)
 	cached := filepath.Join(e.cacheDir, e.sha+".zip")
 	require.FileExists(t, cached)
@@ -183,7 +181,7 @@ func TestCachedPackageIsRevalidatedAndRevokedIsPurged(t *testing.T) {
 	// A cache hit still goes through admission (status re-check): the package is served from the cache only when admitted again.
 	require.NoError(t, os.RemoveAll(filepath.Join(e.dir, "skills")))
 	before := e.gate.Count()
-	out, _, err := run(t, "install", "--environment", "production")
+	out, _, err := run(t, "install", "--environment", "staging")
 	require.NoError(t, err)
 	assert.Contains(t, out, "from cache")
 	assert.Equal(t, before+1, e.gate.Count())
@@ -191,7 +189,7 @@ func TestCachedPackageIsRevalidatedAndRevokedIsPurged(t *testing.T) {
 	// Once revoked, the cached copy is refused and purged.
 	require.NoError(t, os.RemoveAll(filepath.Join(e.dir, "skills")))
 	e.gate.StatusKind = "revoked"
-	_, _, err = run(t, "install", "--environment", "production")
+	_, _, err = run(t, "install", "--environment", "staging")
 	requireAdmissionError(t, err)
 	assert.False(t, e.installed())
 	assert.NoFileExists(t, cached)
@@ -199,13 +197,13 @@ func TestCachedPackageIsRevalidatedAndRevokedIsPurged(t *testing.T) {
 
 func TestCachedPackageWithDifferentDigestIsNeverServed(t *testing.T) {
 	e := newAdmEnv(t)
-	_, _, err := run(t, "install", "--environment", "production")
+	_, _, err := run(t, "install", "--environment", "staging")
 	require.NoError(t, err)
 	cached := filepath.Join(e.cacheDir, e.sha+".zip")
 	require.NoError(t, os.WriteFile(cached, []byte("tampered"), 0o644))
 	require.NoError(t, os.RemoveAll(filepath.Join(e.dir, "skills")))
 	// Corrupted cache entry is purged and the pinned bytes are re-fetched and re-verified.
-	_, _, err = run(t, "install", "--environment", "production")
+	_, _, err = run(t, "install", "--environment", "staging")
 	require.NoError(t, err)
 	got, _ := os.ReadFile(cached)
 	sum := sha256.Sum256(got)
@@ -217,7 +215,7 @@ func TestLockfileWithoutDigestIsRefused(t *testing.T) {
 	lf := lockfile.New()
 	lf.Upsert(lockfile.SkillLock{Name: "demo", Version: "1.0.0", Source: "local", DownloadURL: e.zipPath, InstalledTo: []string{"skills/demo"}})
 	require.NoError(t, lf.Write(filepath.Join(e.dir, "agent-skills.lock")))
-	_, _, err := run(t, "install", "--environment", "production")
+	_, _, err := run(t, "install", "--environment", "staging")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "digest pin")
 	assert.False(t, e.installed())
@@ -271,7 +269,7 @@ func TestAddAndImportAndUnpackAreGated(t *testing.T) {
 
 	// import: evidence-less ZIP is refused, nothing is extracted
 	require.NoError(t, os.Remove(filepath.Join(e.evDir, e.sha+".json")))
-	_, _, err = run(t, "import", e.zipPath, "--platform", "all", "--environment", "production")
+	_, _, err = run(t, "import", e.zipPath, "--platform", "all", "--environment", "staging")
 	requireAdmissionError(t, err)
 	assert.NoDirExists(t, filepath.Join(e.dir, ".agents"))
 
@@ -279,10 +277,10 @@ func TestAddAndImportAndUnpackAreGated(t *testing.T) {
 	ev := `{"payloadType":"` + admission.EvidencePayloadType + `","payload":"e30=","signatures":[{"keyid":"k","sig":"AA=="}]}`
 	require.NoError(t, os.WriteFile(filepath.Join(e.evDir, e.sha+".json"), []byte(ev), 0o600))
 	e.gate.OuterDecision = "DENY"
-	_, _, err = run(t, "import", e.zipPath, "--platform", "all", "--environment", "production")
+	_, _, err = run(t, "import", e.zipPath, "--platform", "all", "--environment", "staging")
 	requireAdmissionError(t, err)
 	e.gate.OuterDecision = ""
-	_, _, err = run(t, "import", e.zipPath, "--platform", "all", "--environment", "production")
+	_, _, err = run(t, "import", e.zipPath, "--platform", "all", "--environment", "staging")
 	require.NoError(t, err)
 }
 
@@ -297,13 +295,13 @@ func TestAddFromRegistryIsGatedBeforeExtractionAndPinning(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "demo-1.0.0.zip"), data, 0o644))
 
 	e.gate.OuterDecision = "DENY"
-	_, _, err = run(t, "add", "demo@1.0.0", "--source", reg, "--environment", "production")
+	_, _, err = run(t, "add", "demo@1.0.0", "--source", reg, "--environment", "staging")
 	requireAdmissionError(t, err)
 	assert.NoFileExists(t, filepath.Join(e.dir, "agent-skills.lock"), "a refused package is not pinned")
 	assert.NoDirExists(t, filepath.Join(e.dir, ".agents"))
 
 	e.gate.OuterDecision = ""
-	_, _, err = run(t, "add", "demo@1.0.0", "--source", reg, "--environment", "production")
+	_, _, err = run(t, "add", "demo@1.0.0", "--source", reg, "--environment", "staging")
 	require.NoError(t, err)
 	lf, err := lockfile.Read(filepath.Join(e.dir, "agent-skills.lock"))
 	require.NoError(t, err)
