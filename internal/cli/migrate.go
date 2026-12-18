@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/domehahn/skpm/v2/internal/installer"
+	"github.com/domehahn/skpm/v2/internal/lockfile"
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
 )
@@ -65,6 +67,27 @@ func migrateProject(cmd *cobra.Command, dry bool) error {
 			return err
 		}
 		changed = changed || ok
+	}
+
+	// Install markers written into installed trees by older skpm versions move out of the tree (they change its tree digest).
+	if _, err := os.Stat("agent-skills.lock"); err == nil {
+		lf, err := lockfile.Read("agent-skills.lock")
+		if err != nil {
+			return &UserError{Message: fmt.Sprintf("read agent-skills.lock: %v", err)}
+		}
+		wd, _ := os.Getwd()
+		moved, err := installer.MigrateLegacyMarkers(wd, lf, dry)
+		if err != nil {
+			return &InternalError{Message: "migrate install markers", Cause: err}
+		}
+		for _, m := range moved {
+			verb := "moved"
+			if dry {
+				verb = "would move"
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "%s: %s out of the installed tree to %s/\n", m, verb, installer.MarkerDirName)
+		}
+		changed = changed || len(moved) > 0
 	}
 
 	if !changed {

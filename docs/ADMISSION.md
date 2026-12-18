@@ -19,7 +19,12 @@ skpm refuses to materialize a skill that skgate has not admitted. Admission is *
 3. `POST {SKPM_ADMISSION_URL}/api/v1/evaluate` with
    `{"subject":{"name","version","digest":"sha256:<hex>"},"environment":"<env>","evidence":{"subject_digest":"sha256:<hex>","security_evidence":<envelope>}}`
    and `Authorization: Bearer <token>`. skpm does not claim any assurance fact itself; skgate derives them from the signed evidence.
-4. The answer is decoded strictly (unknown or duplicate members, trailing data: refuse). `decision` must be one of `ALLOW`, `DENY`,
+4. The answer is decoded strictly (unknown or duplicate members, trailing data: refuse). The additive members of newer skgate versions
+   (`tenant`, `evaluation_check`, `evaluation_record_digest`, `approval_digests`, `approver_key_ids`, `evidence_key_id`,
+   `signed_decision_v1_1`) are known and accepted; they are unsigned and skpm decides nothing on them. When `signed_decision_v1_1`
+   (Decision Contract v1.1) is present it is verified exactly like the v1 envelope (trusted key, strict payload, ALLOW, audience, validity)
+   and must describe the same decision; a tampered or inconsistent v1.1 envelope refuses, and for a production environment a v1.1
+   `production: false` (a non-production gate) refuses. The signed v1 payload may carry `tenant`. `decision` must be one of `ALLOW`, `DENY`,
    `REVIEW_REQUIRED`, `REASSESS_REQUIRED`; anything else (including the old skpm names `REVIEW` / `REASSESS`) is an error. Only `ALLOW` continues.
 5. The `signed_decision` DSSE envelope (`application/vnd.skgate.decision.v1+json`, Ed25519 over the PAE of the raw payload) must verify against a
    key in the configured trusted key set; the payload is parsed strictly; `schema_version`, `decision == ALLOW`, `audience == skrun`,
@@ -71,10 +76,13 @@ revocation deletes it. The record file is not trusted: only the signed envelope 
 `SKPM_ALLOW_EVIDENCE_DIR=1`, prints a warning, is consulted only when the registry cannot serve evidence at all (never to override a registry answer),
 and is **refused** (`AdmissionError`, before any network call) when the environment is `production`/`prod` (flag, `SKPM_ENVIRONMENT` or `ci --production`).
 
-## Packages: tgz
+## Packages: tgz and zip, tree digest
 
-skil builds deterministic `.tgz` packages and SkillForge serves exactly those bytes, so the installer unpacks gzip-compressed tar archives with the same
-hardening as ZIP (contained paths, regular files only, case collisions, entry/size limits). The digest pinned and admitted is the sha256 of the archive.
+skil builds deterministic `.tgz` packages and SkillForge serves exactly those bytes. The installer reads `.tgz` and `.zip` packages with the
+skillspec tree-digest rules (regular files only, safe paths, no collisions, packaging root stripped only for `<root>/SKILL.md`). The digest
+pinned and admitted is the sha256 of the archive; the decision additionally binds the tree digest of its unpacked content, and the installer
+verifies the installed directory against it, the evidence and the lockfile `tree_digest`, rolling back on any mismatch. See
+[TREE_DIGEST.md](TREE_DIGEST.md).
 
 ## Configuration
 

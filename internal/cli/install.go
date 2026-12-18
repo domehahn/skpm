@@ -129,6 +129,11 @@ versions from the registry, generates a new agent-skills.lock, and installs.`,
 				}
 				return &InternalError{Message: "install failed", Cause: err}
 			}
+			if !globalDryRun && !frozenLockfile && len(result.TreeDigests) > 0 {
+				if err := recordTreeDigests(cmd, lockPath, result.TreeDigests); err != nil {
+					return &InternalError{Message: "record tree digests in the lockfile", Cause: err}
+				}
+			}
 			if prune && !globalDryRun {
 				if err := pruneInstallPaths(workDir, lf); err != nil {
 					return &InternalError{Message: "prune installed skills", Cause: err}
@@ -333,4 +338,35 @@ func resolveManifest(cmd *cobra.Command, mf *manifest.ManifestFile, cfg *config.
 		})
 	}
 	return lf, nil
+}
+
+// recordTreeDigests writes the verified tree digests of this install into the lockfile on disk (skillspec lockfile.md: a lockfile that
+// records any tree_digest is version 2 and records it for every entry; lockfile.Write enforces that). The file is re-read so that
+// in-memory changes of this run (platform filter, defaulted install paths) are not persisted. Only digests bound to a verified source (the
+// signed decision, the signed evidence or the existing pin) reach here, never a value computed from the bytes on disk alone.
+func recordTreeDigests(cmd *cobra.Command, lockPath string, digests map[string]string) error {
+	if _, err := os.Stat(lockPath); err != nil {
+		return nil
+	}
+	lf, err := lockfile.Read(lockPath)
+	if err != nil {
+		return err
+	}
+	changed := false
+	for i := range lf.Skills {
+		if d, ok := digests[lf.Skills[i].Name]; ok && lf.Skills[i].TreeDigest != d {
+			lf.Skills[i].TreeDigest = d
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	if err := lf.Write(lockPath); err != nil {
+		return err
+	}
+	if lf.Version >= 2 {
+		fmt.Fprintf(cmd.ErrOrStderr(), "Recorded verified tree digests in %s (lockfile version %d)\n", lockPath, lf.Version)
+	}
+	return nil
 }

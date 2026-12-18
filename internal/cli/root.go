@@ -74,6 +74,7 @@ GitHub Copilot, and Codex. skpm installs, validates, and packages them.`,
 	root.PersistentFlags().BoolVar(&globalDevSkipAdmission, "dev-skip-admission", false, "DEVELOPMENT ONLY: skip the skgate admission gate (refused in production, prints a warning)")
 
 	root.AddCommand(newInitCmd())
+	root.AddCommand(newExecCmd())
 	root.AddCommand(newConfigCmd())
 	root.AddCommand(newAddCmd())
 	root.AddCommand(newRemoveCmd())

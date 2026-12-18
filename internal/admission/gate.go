@@ -85,7 +85,9 @@ func (g *Gate) admitOnline(ctx context.Context, s Subject) (*Admitted, error) {
 		return nil, fmt.Errorf("%s: %w", s, err)
 	}
 	g.writeRecord(s, v)
-	return &Admitted{DecisionID: v.Payload.DecisionID, ExpiresAt: v.Payload.Expiry(), Environment: g.Environment}, nil
+	env := v.Envelope
+	return &Admitted{DecisionID: v.Payload.DecisionID, ExpiresAt: v.Payload.Expiry(), Environment: g.Environment,
+		TreeDigest: v.Payload.BoundTreeDigest(), EvidenceTreeDigest: v.EvidenceTreeDigest, Decision: &env, GateProduction: v.GateProduction}, nil
 }
 
 type record struct {
@@ -163,5 +165,7 @@ func (g *Gate) admitOffline(s Subject) (*Admitted, error) {
 	if age < 0 || age > g.OfflineMaxAge {
 		return nil, fmt.Errorf("last successful revocation check is %s old, offline max age is %s", age.Round(time.Second), g.OfflineMaxAge)
 	}
-	return &Admitted{DecisionID: payload.DecisionID, ExpiresAt: payload.Expiry(), Environment: g.Environment, Offline: true}, nil
+	env := rec.Decision
+	return &Admitted{DecisionID: payload.DecisionID, ExpiresAt: payload.Expiry(), Environment: g.Environment, Offline: true,
+		TreeDigest: payload.BoundTreeDigest(), Decision: &env}, nil
 }

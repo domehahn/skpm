@@ -52,6 +52,17 @@ type Gate struct {
 	StatusHook    func(w http.ResponseWriter) bool // return true if handled
 	StatusMutate  func(st map[string]any)          // mutate the status body
 	EnvelopeType  string                           // override payloadType of the signed envelope
+	// TreeDigest binds the decision to an unpacked tree (artifact_digest = TreeDigest, package_digest = the requested archive digest), as
+	// skgate does when the signed evidence carries subject.tree_digest.
+	TreeDigest string
+	// Additive adds the unsigned members newer skgate versions send (tenant, evaluation_check, approval_digests, approver_key_ids,
+	// evidence_key_id, evaluation_record_digest).
+	Additive bool
+	// V11 adds signed_decision_v1_1 (Decision Contract v1.1) with production = V11Production; V11Payload mutates its payload before signing.
+	V11           bool
+	V11Production bool
+	V11Payload    func(p map[string]any)
+	V11Outer      func(env map[string]any) // mutate the v1.1 envelope after signing
 }
 
 func New(t testing.TB) *Gate {
@@ -159,6 +170,11 @@ func (g *Gate) evaluate(w http.ResponseWriter, r *http.Request) {
 			"allow_workspace_write": false, "allow_network": false, "timeout_seconds": 60, "max_output_bytes": 1048576,
 		},
 	}
+	if g.TreeDigest != "" {
+		p["artifact_digest"] = g.TreeDigest
+		p["package_digest"] = req.Subject.Digest
+		p["runtime_policy"].(map[string]any)["artifact_digest"] = g.TreeDigest
+	}
 	if g.Payload != nil {
 		g.Payload(p)
 	}
@@ -191,6 +207,39 @@ func (g *Gate) evaluate(w http.ResponseWriter, r *http.Request) {
 	}
 	if decision != "ALLOW" {
 		outer["reasons"] = []map[string]string{{"code": "SKGATE-TEST", "message": "refused by test"}}
+	}
+	if g.TreeDigest != "" {
+		outer["tree_digest"] = g.TreeDigest
+	}
+	if g.Additive {
+		outer["tenant"] = "acme"
+		outer["evaluation_check"] = "executed"
+		outer["evaluation_record_digest"] = "sha256:" + strings.Repeat("3", 64)
+		outer["approval_digests"] = []string{"sha256:" + strings.Repeat("4", 64)}
+		outer["approver_key_ids"] = []string{"sha256:" + strings.Repeat("5", 64)}
+		outer["evidence_key_id"] = "sha256:" + strings.Repeat("6", 64)
+	}
+	if g.V11 && decision == "ALLOW" && !g.OmitSigned {
+		p11 := map[string]any{}
+		for k, v := range p {
+			p11[k] = v
+		}
+		p11["schema_version"] = "skgate.decision/v1.1"
+		p11["production"] = g.V11Production
+		p11["gate_id"] = "test-gate"
+		p11["key_custody"] = "memory"
+		if g.V11Payload != nil {
+			g.V11Payload(p11)
+		}
+		raw11, _ := json.Marshal(p11)
+		const ptype11 = "application/vnd.skgate.decision.v1.1+json"
+		sig11 := ed25519.Sign(key, pae(ptype11, raw11))
+		env11 := map[string]any{"payloadType": ptype11, "payload": base64.StdEncoding.EncodeToString(raw11),
+			"signatures": []map[string]string{{"keyid": admission.KeyID(g.Pub), "sig": base64.StdEncoding.EncodeToString(sig11)}}}
+		if g.V11Outer != nil {
+			g.V11Outer(env11)
+		}
+		outer["signed_decision_v1_1"] = env11
 	}
 	if g.Outer != nil {
 		g.Outer(outer)

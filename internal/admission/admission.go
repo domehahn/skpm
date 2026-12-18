@@ -20,6 +20,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/domehahn/skpm/v2/internal/treedigest"
 )
 
 // ErrUnavailable marks a failure to reach skgate or the evidence source (transport level). Only these failures may be served from a
@@ -60,6 +62,17 @@ type Admitted struct {
 	Offline bool
 	// Bypassed is true for the explicit development bypass.
 	Bypassed bool
+	// TreeDigest is the signed decision artifact_digest when the decision is bound to the unpacked tree (it then names the archive as
+	// package_digest). Empty when the decision is bound to the archive only. The installer recomputes the tree digest of what it extracted and
+	// refuses anything else.
+	TreeDigest string
+	// EvidenceTreeDigest is subject.tree_digest of the signed evidence the decision rests on ("" when the evidence carries none or the decision
+	// was served offline).
+	EvidenceTreeDigest string
+	// Decision is the verified Decision Contract v1 envelope (nil for the bypass). It is recorded outside the installed tree for `skpm exec`.
+	Decision *Envelope
+	// GateProduction is the signed v1.1 `production` member when skgate sent a v1.1 envelope (nil when it did not).
+	GateProduction *bool
 }
 
 // Admitter admits one subject for installation. Implementations must fail closed.
@@ -230,12 +243,16 @@ type wireReason struct {
 	Message string `json:"message"`
 }
 
+// wireDecision is the UNSIGNED evaluate response. Only SignedDecision (and SignedDecisionV11, which is verified the same way) is trusted;
+// every other member is cross-checked against the signed payload or used for messages. Unknown members are refused, so the known additive
+// members of newer skgate versions are declared here explicitly (they carry no authority: skpm never decides on them).
 type wireDecision struct {
 	SchemaVersion  string          `json:"schema_version"`
 	DecisionID     string          `json:"decision_id"`
 	Decision       string          `json:"decision"`
 	Subject        wireSubject     `json:"subject"`
 	Environment    string          `json:"environment"`
+	Tenant         string          `json:"tenant,omitempty"`
 	PolicyName     string          `json:"policy_name"`
 	PolicyDigest   string          `json:"policy_digest"`
 	EvidenceDigest string          `json:"evidence_digest"`
@@ -249,6 +266,16 @@ type wireDecision struct {
 	SignedDecision *Envelope       `json:"signed_decision"`
 	Reasons        []wireReason    `json:"reasons"`
 	RuntimePolicy  json.RawMessage `json:"runtime_policy"`
+
+	// Additive members (skgate main and later). Informational only.
+	EvaluationCheck        string   `json:"evaluation_check,omitempty"`
+	EvaluationRecordDigest string   `json:"evaluation_record_digest,omitempty"`
+	ApprovalDigests        []string `json:"approval_digests,omitempty"`
+	ApproverKeyIDs         []string `json:"approver_key_ids,omitempty"`
+	EvidenceKeyID          string   `json:"evidence_key_id,omitempty"`
+	// SignedDecisionV11 is the Decision Contract v1.1 envelope (same decision key, own payload type). When present it is verified as
+	// strictly as the v1 envelope and must describe the same decision; a tampered or inconsistent v1.1 envelope refuses the admission.
+	SignedDecisionV11 *Envelope `json:"signed_decision_v1_1,omitempty"`
 }
 
 func decodeStrict(data []byte, v any) error {
@@ -270,6 +297,10 @@ func decodeStrict(data []byte, v any) error {
 type Verified struct {
 	Payload  *SignedPayload
 	Envelope Envelope
+	// EvidenceTreeDigest is subject.tree_digest of the evidence that was forwarded ("" if none).
+	EvidenceTreeDigest string
+	// GateProduction is the verified v1.1 `production` member, nil when no v1.1 envelope was sent.
+	GateProduction *bool
 }
 
 // Evaluate posts the subject and its signed evidence to skgate and returns the verified decision. evidence is the signed DSSE security
@@ -320,6 +351,9 @@ func (c *Client) Evaluate(ctx context.Context, s Subject, environment string, ev
 	// The decision binds what skrun runs. When the signed evidence carries a tree digest, the decision must be bound to exactly that tree
 	// (artifact_digest) and name the archive (package_digest); without one it is bound to the archive itself.
 	if tree := evidenceTreeDigest(evidence); tree != "" {
+		if err := treedigest.Validate(tree); err != nil {
+			return nil, fmt.Errorf("signed evidence subject.tree_digest: %w", err)
+		}
 		if p.ArtifactDigest != tree || p.PackageDigest != s.FullDigest() {
 			return nil, fmt.Errorf("decision binds %s (package %s) but the signed evidence maps %s to tree %s", p.ArtifactDigest, p.PackageDigest, s.FullDigest(), tree)
 		}
@@ -335,7 +369,19 @@ func (c *Client) Evaluate(ctx context.Context, s Subject, environment string, ev
 	if out.Subject.Digest != s.FullDigest() {
 		return nil, errors.New("response subject digest differs from the requested digest")
 	}
-	return &Verified{Payload: p, Envelope: *out.SignedDecision}, nil
+	v := &Verified{Payload: p, Envelope: *out.SignedDecision, EvidenceTreeDigest: evidenceTreeDigest(evidence)}
+	if out.SignedDecisionV11 != nil {
+		p11, err := VerifyDecisionV11(*out.SignedDecisionV11, c.keys, c.now(), p)
+		if err != nil {
+			return nil, fmt.Errorf("signed_decision_v1_1: %w", err)
+		}
+		if IsProduction(environment) && !p11.Production {
+			return nil, fmt.Errorf("decision for environment %q was signed by a NON-production gate (v1.1 production=false)", environment)
+		}
+		prod := p11.Production
+		v.GateProduction = &prod
+	}
+	return v, nil
 }
 
 // evidenceTreeDigest returns the signed subject.tree_digest of a DSSE evidence envelope ("" if none or unreadable; the signature is verified

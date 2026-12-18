@@ -96,7 +96,10 @@ func TestInstallAdmitted(t *testing.T) {
 	_, _, err := run(t, "install", "--environment", "staging")
 	require.NoError(t, err)
 	assert.True(t, e.installed())
-	id, err := os.ReadFile(filepath.Join(e.dir, "skills", "demo", ".skpm-installed.json"))
+	// The install marker lives outside the installed tree (it used to be written into it, which changed the tree digest).
+	_, err = os.Stat(filepath.Join(e.dir, "skills", "demo", ".skpm-installed.json"))
+	require.True(t, os.IsNotExist(err), "no marker inside the installed tree")
+	id, err := os.ReadFile(filepath.Join(e.dir, ".skpm", "installed", "demo.json"))
 	require.NoError(t, err)
 	assert.Contains(t, string(id), `"admission_decision_id": "dec-1"`)
 	assert.Equal(t, "Bearer "+e.gate.Token, e.gate.Requests[0].Auth)
