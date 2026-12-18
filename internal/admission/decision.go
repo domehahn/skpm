@@ -50,10 +50,12 @@ type Signature struct {
 
 // SignedPayload is the signed content of a decision (skgate internal/contract.Payload).
 type SignedPayload struct {
-	SchemaVersion  string `json:"schema_version"`
-	DecisionID     string `json:"decision_id"`
-	Decision       string `json:"decision"`
-	Environment    string `json:"environment"`
+	SchemaVersion string `json:"schema_version"`
+	DecisionID    string `json:"decision_id"`
+	Decision      string `json:"decision"`
+	Environment   string `json:"environment"`
+	// Tenant is signed by skgate versions that bind decisions to a tenant (omitted when untenanted).
+	Tenant         string `json:"tenant,omitempty"`
 	Audience       string `json:"audience"`
 	ArtifactDigest string `json:"artifact_digest"`
 	// PackageDigest is present exactly when ArtifactDigest is the digest of the unpacked tree (skil subject.tree_digest, S-18): it then
@@ -252,6 +254,67 @@ func (p *SignedPayload) AdmissionDigest() string {
 		return p.PackageDigest
 	}
 	return p.ArtifactDigest
+}
+
+// BoundTreeDigest is the tree digest the decision binds (artifact_digest when package_digest names the archive), or "" when the decision is
+// bound to the archive only.
+func (p *SignedPayload) BoundTreeDigest() string {
+	if p.PackageDigest != "" {
+		return p.ArtifactDigest
+	}
+	return ""
+}
+
+// Decision Contract v1.1 (skgate docs/DECISION_CONTRACT.md "v1.1"): the v1 payload plus the signing gate's mode.
+const (
+	DecisionPayloadTypeV11   = "application/vnd.skgate.decision.v1.1+json"
+	DecisionSchemaVersionV11 = "skgate.decision/v1.1"
+)
+
+// SignedPayloadV11 is the signed content of a v1.1 decision.
+type SignedPayloadV11 struct {
+	SignedPayload
+	Production bool   `json:"production"`
+	GateID     string `json:"gate_id"`
+	KeyCustody string `json:"key_custody"`
+}
+
+// VerifyDecisionV11 verifies a v1.1 envelope exactly like a v1 one (trusted key, PAE over the raw bytes, strict payload without unknown or
+// duplicate members, ALLOW, audience, validity window) and requires it to describe the same decision as the verified v1 payload.
+func VerifyDecisionV11(env Envelope, keys TrustedKeys, now time.Time, v1 *SignedPayload) (*SignedPayloadV11, error) {
+	raw, err := verifyEnvelopeSig(env, keys, DecisionPayloadTypeV11)
+	if err != nil {
+		return nil, err
+	}
+	if err := rejectDuplicateKeys(raw); err != nil {
+		return nil, fmt.Errorf("payload: %w", err)
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	var p SignedPayloadV11
+	if err := dec.Decode(&p); err != nil {
+		return nil, fmt.Errorf("payload: %w", err)
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, errors.New("payload: trailing data")
+	}
+	if p.SchemaVersion != DecisionSchemaVersionV11 || p.Decision != DecisionAllow || p.Audience != RequiredAudience {
+		return nil, errors.New("payload is not a v1.1 ALLOW decision for skrun")
+	}
+	if p.GateID == "" {
+		return nil, errors.New("decision names no gate")
+	}
+	exp, err := time.Parse(time.RFC3339, p.ExpiresAt)
+	if err != nil || !now.Before(exp) {
+		return nil, errors.New("decision expired or has no valid expires_at")
+	}
+	if v1 != nil {
+		if p.DecisionID != v1.DecisionID || p.Environment != v1.Environment || p.Tenant != v1.Tenant || p.ArtifactDigest != v1.ArtifactDigest ||
+			p.PackageDigest != v1.PackageDigest || p.PolicyDigest != v1.PolicyDigest || p.EvidenceDigest != v1.EvidenceDigest || p.ExpiresAt != v1.ExpiresAt {
+			return nil, errors.New("v1.1 decision differs from the v1 decision")
+		}
+	}
+	return &p, nil
 }
 
 // Expiry returns the decision's expiry time.

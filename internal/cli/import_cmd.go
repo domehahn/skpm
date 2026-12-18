@@ -9,6 +9,7 @@ import (
 
 	"github.com/domehahn/skpm/v2/internal/admission"
 	"github.com/domehahn/skpm/v2/internal/archive"
+	"github.com/domehahn/skpm/v2/internal/cache"
 	"github.com/domehahn/skpm/v2/internal/config"
 	"github.com/domehahn/skpm/v2/internal/installer"
 	"github.com/domehahn/skpm/v2/internal/lockfile"
@@ -93,7 +94,8 @@ Examples:
 			if err != nil {
 				return err
 			}
-			if _, err := admitter.Admit(cmd.Context(), admission.Subject{Name: sy.Name, Version: sy.Version, Source: "local", Digest: sha}); err != nil {
+			adm, err := admitter.Admit(cmd.Context(), admission.Subject{Name: sy.Name, Version: sy.Version, Source: "local", Digest: sha})
+			if err != nil {
 				return &AdmissionError{Message: fmt.Sprintf("admission failed, nothing was installed: %v", err)}
 			}
 
@@ -105,11 +107,15 @@ Examples:
 				return nil
 			}
 
+			// Installed through the verifying installer: the packaging root is stripped exactly per skillspec tree-digest §4.6 (a single
+			// top-level directory containing SKILL.md), not by a shared-prefix heuristic, so the installed tree has the admitted tree digest.
+			entry := lockfile.SkillLock{Name: sy.Name, Version: sy.Version, Source: "local", DownloadURL: zipPath, SHA256: sha, PackageType: "zip",
+				CompatibleWith: plats, InstalledTo: installPaths}
+			tree, err := installAdmitted(cmd, cache.New(cfg.CacheDir), entry, adm, workDir)
+			if err != nil {
+				return err
+			}
 			for _, p := range installPaths {
-				dest := filepath.Join(workDir, p)
-				if err := archive.AtomicExtractStrippingCommonPrefix(zipPath, dest); err != nil {
-					return &InternalError{Message: fmt.Sprintf("install to %s", p), Cause: err}
-				}
 				fmt.Fprintf(cmd.OutOrStdout(), "installed  %s\n", p)
 			}
 
@@ -124,6 +130,8 @@ Examples:
 					Source:         "local",
 					DownloadURL:    zipPath,
 					SHA256:         sha,
+					TreeDigest:     tree,
+					PackageType:    "zip",
 					CompatibleWith: plats,
 					InstalledTo:    installPaths,
 				})

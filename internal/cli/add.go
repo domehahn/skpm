@@ -13,7 +13,6 @@ import (
 	"strings"
 
 	"github.com/domehahn/skpm/v2/internal/admission"
-	"github.com/domehahn/skpm/v2/internal/archive"
 	"github.com/domehahn/skpm/v2/internal/cache"
 	"github.com/domehahn/skpm/v2/internal/config"
 	"github.com/domehahn/skpm/v2/internal/installer"
@@ -110,7 +109,8 @@ For skills without a release tag, use --ref to download from a branch or commit:
 			if err != nil {
 				return err
 			}
-			if _, err := admitter.Admit(cmd.Context(), admission.Subject{Namespace: artifact.Namespace, Name: name, Version: artifact.Version, Source: src, Digest: actualSHA}); err != nil {
+			adm, err := admitter.Admit(cmd.Context(), admission.Subject{Namespace: artifact.Namespace, Name: name, Version: artifact.Version, Source: src, Digest: actualSHA})
+			if err != nil {
 				return &AdmissionError{Message: fmt.Sprintf("admission failed, nothing was installed: %v", err)}
 			}
 
@@ -127,14 +127,27 @@ For skills without a release tag, use --ref to download from a branch or commit:
 
 			shouldInstall := doInstall && !noInstall
 			shouldLock := doLock && !noLock
+			entry := lockfile.SkillLock{
+				Name:           name,
+				Namespace:      artifact.Namespace,
+				Version:        artifact.Version,
+				Source:         src,
+				RegistryType:   artifact.RegistryType,
+				DownloadURL:    artifact.DownloadURL,
+				Artifact:       artifact.Artifact,
+				SHA256:         actualSHA,
+				PackageType:    artifact.PackageType,
+				CompatibleWith: compatibleWith,
+				InstalledTo:    installPaths,
+				Metadata:       artifact.Metadata,
+			}
 			if shouldInstall {
 				workDir, _ := os.Getwd()
-				for _, dest := range installPaths {
-					absTarget := filepath.Join(workDir, dest)
-					if err := archive.AtomicExtract(zipPath, absTarget, ""); err != nil {
-						return &InternalError{Message: fmt.Sprintf("install to %s", dest), Cause: err}
-					}
+				tree, err := installAdmitted(cmd, c, entry, adm, workDir)
+				if err != nil {
+					return err
 				}
+				entry.TreeDigest = tree
 			}
 
 			// update lockfile
@@ -143,20 +156,7 @@ For skills without a release tag, use --ref to download from a branch or commit:
 				if lf == nil {
 					lf = lockfile.New()
 				}
-				lf.Upsert(lockfile.SkillLock{
-					Name:           name,
-					Namespace:      artifact.Namespace,
-					Version:        artifact.Version,
-					Source:         src,
-					RegistryType:   artifact.RegistryType,
-					DownloadURL:    artifact.DownloadURL,
-					Artifact:       artifact.Artifact,
-					SHA256:         actualSHA,
-					PackageType:    artifact.PackageType,
-					CompatibleWith: compatibleWith,
-					InstalledTo:    installPaths,
-					Metadata:       artifact.Metadata,
-				})
+				lf.Upsert(entry)
 				if err := lf.Write(lockfile.DefaultFilename); err != nil {
 					return &InternalError{Message: "write lockfile", Cause: err}
 				}
@@ -555,4 +555,26 @@ func readCompatibleWith(zipPath string) ([]skill.Platform, error) {
 		}
 	}
 	return nil, fmt.Errorf("skill.yaml not found in ZIP")
+}
+
+// preAdmitted hands an already verified admission to the installer (the subject was admitted once, before anything was extracted).
+type preAdmitted struct{ adm *admission.Admitted }
+
+func (p preAdmitted) Admit(context.Context, admission.Subject) (*admission.Admitted, error) {
+	return p.adm, nil
+}
+
+// installAdmitted installs one admitted package through the verifying installer (tree digest checked against the decision and evidence,
+// symlinks and unsafe members refused, rollback on mismatch, marker outside the tree). It returns the verified tree digest ("" when no
+// verified source binds one).
+func installAdmitted(cmd *cobra.Command, c *cache.Cache, sl lockfile.SkillLock, adm *admission.Admitted, workDir string) (string, error) {
+	res, err := installer.New(c).Install(cmd.Context(), &lockfile.LockFile{Version: 1, Skills: []lockfile.SkillLock{sl}},
+		installer.Options{WorkDir: workDir, Concurrency: 1, Admission: preAdmitted{adm: adm}})
+	if err != nil {
+		if strings.Contains(err.Error(), "SHA256 mismatch") || strings.Contains(err.Error(), "tree digest") || strings.Contains(err.Error(), "refused") {
+			return "", &IntegrityError{Message: fmt.Sprintf("integrity failure during install: %v", err)}
+		}
+		return "", &InternalError{Message: "install", Cause: err}
+	}
+	return res.TreeDigests[sl.Name], nil
 }

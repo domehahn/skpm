@@ -9,12 +9,16 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/domehahn/skpm/v2/internal/admission"
+	"github.com/domehahn/skpm/v2/internal/installer"
+	"github.com/domehahn/skpm/v2/internal/lockfile"
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
 )
 
 func newRunCmd() *cobra.Command {
 	var dir string
+	var environment string
 
 	cmd := &cobra.Command{
 		Use:   "run <script> [args...]",
@@ -30,7 +34,13 @@ Scripts are defined in skill.yaml under the 'scripts' key:
   scripts:
     test: skpm validate . && skpm lint .
     build: skpm package .
-    lint: skpm lint .`,
+    lint: skpm lint .
+
+'skpm run' is an AUTHORING tool: it runs the script with your shell, unsandboxed. It refuses
+  - any production environment (--environment or SKPM_ENVIRONMENT = production/prod), and
+  - an installed or admitted skill directory (a directory a lockfile installs to, or one with
+    an skpm install marker).
+Admitted skills run only through skrun: see 'skpm exec'.`,
 		Args:               cobra.MinimumNArgs(1),
 		DisableFlagParsing: false,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -40,6 +50,12 @@ Scripts are defined in skill.yaml under the 'scripts' key:
 			skillDir := dir
 			if skillDir == "" {
 				skillDir = "."
+			}
+			if admission.ProductionContext(environment) {
+				return &UserError{Message: "skpm run is refused in a production environment: it executes skill.yaml scripts unsandboxed; run admitted skills with 'skpm exec' (skrun --production)"}
+			}
+			if why := installedSkillDir(skillDir); why != "" {
+				return &UserError{Message: fmt.Sprintf("skpm run is refused on an installed/admitted skill directory (%s); it is for authoring only. Run admitted skills with 'skpm exec' (skrun --production)", why)}
 			}
 
 			scripts, err := readSkillScripts(skillDir)
@@ -93,6 +109,7 @@ Scripts are defined in skill.yaml under the 'scripts' key:
 	}
 
 	cmd.Flags().StringVar(&dir, "dir", "", "Skill directory containing skill.yaml (default: .)")
+	cmd.Flags().StringVar(&environment, "environment", "", "Environment (default: $SKPM_ENVIRONMENT); production is refused")
 
 	cmd.ValidArgsFunction = func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		if len(args) != 0 {
@@ -145,4 +162,58 @@ func shellInterpreter() (string, string) {
 		sh = "/bin/sh"
 	}
 	return sh, "-c"
+}
+
+// installedSkillDir explains why dir is an installed or admitted skill directory, or returns "". It checks the directory and every ancestor
+// for: a legacy in-tree install marker, an out-of-tree install marker (.skpm/installed) naming the directory or a parent of it, and a
+// lockfile whose installed_to names the directory or a parent of it. Symlinks are resolved first.
+func installedSkillDir(dir string) string {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return ""
+	}
+	if r, err := filepath.EvalSymlinks(abs); err == nil {
+		abs = r
+	}
+	if _, err := os.Lstat(filepath.Join(abs, installer.LegacyMarkerName)); err == nil {
+		return "it contains " + installer.LegacyMarkerName
+	}
+	within := func(installed string) bool {
+		if installed == "" {
+			return false
+		}
+		if r, err := filepath.EvalSymlinks(installed); err == nil {
+			installed = r
+		}
+		rel, err := filepath.Rel(installed, abs)
+		return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	}
+	for a := abs; ; {
+		if ids, _ := installer.ReadAllMarkers(a); len(ids) > 0 {
+			for _, id := range ids {
+				for _, p := range append([]string{id.InstalledPath, id.MaterializedPath}, id.InstalledPaths...) {
+					if p != "" && !filepath.IsAbs(p) {
+						p = filepath.Join(a, p)
+					}
+					if within(p) {
+						return fmt.Sprintf("skpm installed %s there", id.Name)
+					}
+				}
+			}
+		}
+		if lf, err := lockfile.Read(filepath.Join(a, lockfile.DefaultFilename)); err == nil {
+			for _, sl := range lf.Skills {
+				for _, d := range sl.InstalledTo {
+					if within(filepath.Join(a, filepath.FromSlash(d))) {
+						return fmt.Sprintf("%s installs %s there", filepath.Join(a, lockfile.DefaultFilename), sl.Name)
+					}
+				}
+			}
+		}
+		parent := filepath.Dir(a)
+		if parent == a {
+			return ""
+		}
+		a = parent
+	}
 }

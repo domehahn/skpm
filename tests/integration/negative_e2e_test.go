@@ -71,7 +71,9 @@ func TestInstallHandoffMetadataSchema(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	manifestPath := filepath.Join(workDir, "skills", "example-skill", ".skpm-installed.json")
+	// The marker lives outside the installed tree.
+	assert.NoFileExists(t, filepath.Join(workDir, "skills", "example-skill", ".skpm-installed.json"))
+	manifestPath := installer.MarkerPath(workDir, "example-skill")
 	assert.FileExists(t, manifestPath)
 
 	data, err := os.ReadFile(manifestPath)
@@ -80,7 +82,7 @@ func TestInstallHandoffMetadataSchema(t *testing.T) {
 	var id installer.MaterializedIdentity
 	require.NoError(t, json.Unmarshal(data, &id))
 
-	assert.Equal(t, "1.0", id.SchemaVersion)
+	assert.Equal(t, installer.MarkerSchemaVersion, id.SchemaVersion)
 	assert.Equal(t, "example-skill@1.0.0", id.Package)
 	assert.Equal(t, "sha256:"+sha256sum, id.PackageDigest)
 	assert.NotEmpty(t, id.CompiledDigest)

@@ -404,7 +404,7 @@ func TestForgeEvidenceEndToEnd(t *testing.T) {
 		lock(v1)
 		require.NoError(t, install())
 		require.True(t, installed())
-		id, err := os.ReadFile(filepath.Join(project, "skills", name, ".skpm-installed.json"))
+		id, err := os.ReadFile(filepath.Join(project, ".skpm", "installed", name+".json")) // marker outside the installed tree
 		require.NoError(t, err)
 		assert.Contains(t, string(id), "admission_decision_id")
 		reset()

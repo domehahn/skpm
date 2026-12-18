@@ -94,9 +94,38 @@ Examples:
 				}
 			}
 
-			// Search installed directory for .skpm-installed.json
+			// Search install markers: out of tree under <dir>/.skpm/installed (current), and legacy markers inside installed trees.
+			matchIdentity := func(id installer.MaterializedIdentity, where string) {
+				if digest == "" {
+					return
+				}
+				cleanSearch := strings.TrimPrefix(digest, "sha256:")
+				cleanPkg := strings.TrimPrefix(id.PackageDigest, "sha256:")
+				cleanComp := strings.TrimPrefix(id.CompiledDigest, "sha256:")
+				cleanArt := strings.TrimPrefix(id.ArtifactDigest, "sha256:")
+				if cleanSearch == cleanPkg || cleanSearch == cleanComp || cleanSearch == cleanArt ||
+					(cleanPkg != "" && strings.HasPrefix(cleanPkg, cleanSearch)) || (cleanComp != "" && strings.HasPrefix(cleanComp, cleanSearch)) {
+					matches = append(matches, QueryMatch{
+						Source:      "installed",
+						Skill:       id.Package,
+						Version:     id.Version,
+						Path:        where,
+						Digest:      id.PackageDigest,
+						Description: fmt.Sprintf("installed artifact digest matches %s", digest),
+					})
+				}
+			}
+			if ids, err := installer.ReadAllMarkers(dir); err == nil {
+				for _, id := range ids {
+					where := id.InstalledPath
+					if where == "" {
+						where = installer.MarkerPath(dir, id.Name)
+					}
+					matchIdentity(id, where)
+				}
+			}
 			_ = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
-				if err != nil || d.IsDir() || d.Name() != ".skpm-installed.json" {
+				if err != nil || d.IsDir() || d.Name() != installer.LegacyMarkerName {
 					return nil
 				}
 				data, err := os.ReadFile(path)
@@ -107,33 +136,7 @@ Examples:
 				if err := json.Unmarshal(data, &id); err != nil {
 					return nil
 				}
-
-				match := false
-				desc := ""
-
-				if digest != "" {
-					cleanSearch := strings.TrimPrefix(digest, "sha256:")
-					cleanPkg := strings.TrimPrefix(id.PackageDigest, "sha256:")
-					cleanComp := strings.TrimPrefix(id.CompiledDigest, "sha256:")
-					cleanArt := strings.TrimPrefix(id.ArtifactDigest, "sha256:")
-
-					if cleanSearch == cleanPkg || cleanSearch == cleanComp || cleanSearch == cleanArt ||
-						strings.HasPrefix(cleanPkg, cleanSearch) || strings.HasPrefix(cleanComp, cleanSearch) {
-						match = true
-						desc = fmt.Sprintf("installed artifact digest matches %s", digest)
-					}
-				}
-
-				if match {
-					matches = append(matches, QueryMatch{
-						Source:      "installed",
-						Skill:       id.Package,
-						Version:     id.Version,
-						Path:        filepath.Dir(path),
-						Digest:      id.PackageDigest,
-						Description: desc,
-					})
-				}
+				matchIdentity(id, filepath.Dir(path))
 				return nil
 			})
 

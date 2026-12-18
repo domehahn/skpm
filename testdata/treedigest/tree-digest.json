@@ -1,0 +1,1005 @@
+{
+  "$schema": "../schemas/tree-digest-vectors.schema.json",
+  "title": "skill tree digest test vectors",
+  "spec": "docs/tree-digest.md",
+  "spec_version": 1,
+  "generated_by": "tools/gen_tree_digest_vectors.py",
+  "golden_digest": "sha256:0dc5d8a2fb332ca98a49a9d5ec09d1bf0c87a6e85a9c9ebac74e35ffdb6f45c8",
+  "default_limits": {
+    "max_archive_bytes": 104857600,
+    "max_file_bytes": 4194304,
+    "max_total_bytes": 104857600,
+    "max_entries": 10000,
+    "max_header_bytes": 1048576
+  },
+  "refusal_codes": [
+    "collision",
+    "empty_tree",
+    "file_dir_conflict",
+    "invalid_archive",
+    "invalid_name_encoding",
+    "limit_exceeded",
+    "non_regular",
+    "pax_global_header",
+    "unsafe_path",
+    "unsupported_format",
+    "zip_encrypted",
+    "zip_name_mismatch",
+    "zip_unsupported_method"
+  ],
+  "vectors": [
+    {
+      "id": "golden-directory",
+      "description": "The S-18 golden tree as a directory on disk.",
+      "form": "tree",
+      "tree": [
+        {
+          "path": "SKILL.md",
+          "type": "file",
+          "data_b64": "IyBza2lsbAo="
+        },
+        {
+          "path": "scripts/run.sh",
+          "type": "file",
+          "data_b64": "IyEvYmluL3NoCmVjaG8gaGkK"
+        },
+        {
+          "path": "a/b/c.txt",
+          "type": "file",
+          "data_b64": "ZGVlcAo="
+        },
+        {
+          "path": "empty.txt",
+          "type": "file",
+          "data_b64": ""
+        },
+        {
+          "path": "B.md",
+          "type": "file",
+          "data_b64": "dXBwZXI="
+        },
+        {
+          "path": "\u00dcn\u00ef.txt",
+          "type": "file",
+          "data_b64": "dW5pY29kZSBuYW1l"
+        },
+        {
+          "path": "bin.dat",
+          "type": "file",
+          "data_b64": "AAEC/w0K"
+        }
+      ],
+      "expect": {
+        "digest": "sha256:0dc5d8a2fb332ca98a49a9d5ec09d1bf0c87a6e85a9c9ebac74e35ffdb6f45c8"
+      }
+    },
+    {
+      "id": "golden-tgz-flat",
+      "description": "Golden tree, flat .tgz, ustar regular members (typeflag '0').",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/+2YQUrEMBSGq8sB7xBx36SZtHXjxpXiLARPkDaBBNs0NBmod/EOHmIOph1XQ1wMiE2RvG+Tkk14lO/9L3l5etzt8l5kC0JmKsa+15lwJaQ4+T7uF2RbswyRLAJ75/k4H/8XRZ4W90+4Qe5Vd90mA5LEtaO23uFxb3KnVvKf0sB/SmgF/kfx/xo32mCnNrJVA1IaOkFScNzgNveTXzP/SRnmf0Uh/6MgpLSgfLrI3vq31f0P5/+C1BT8j8H9wne/X/V/UtdkC/8/SvnWyhHaYLI88+lBciFHh6fV/P9x/ytKWmZoAv8Xp7hFlnt1d3g3h4/jHADDYFLYjrdSDZ1YMAXOv/+y0H82jwSQ/zHKN7odhESG9xJsSI9Gm1xwv+gZ5+f/Knz/YQzm/zhcXH5eQeYDAAAkxxdNsaBlACIAAA==",
+      "expect": {
+        "digest": "sha256:0dc5d8a2fb332ca98a49a9d5ec09d1bf0c87a6e85a9c9ebac74e35ffdb6f45c8"
+      }
+    },
+    {
+      "id": "golden-tgz-root",
+      "description": "Golden tree under one packaging directory my-skill/ with directory members; my-skill/SKILL.md exists, so the root is stripped.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/+2YTUrEMBiGo8sB7xBxbZMmabty40pxFoInSNtAi/0JTQY6d/EOHmIOppkBRdqFIDbt0O/ZpItCCS/P99N6f2tey6oiaDqoIxbidDqG5/g5pIngCEfIAztjZec+/x+X/Hm5M6H+yt9kXamtIYvInwnOIH+v+UuyIP/DMAb/feefkuXkL6iA/L3m//L0uN0GdT5H/uGo/oc8QphC/pNzg0/xbxCwSkbzX7drAlP49Z+xgf88ihPw34v/1yQtG2KKjcqKFhclVIJ1+n+c/7LA9naO+S8a9n8eQ//3Qq6UBuXBf6Jqbfdz+T+a/2POwX+v+d9Ps/v9rf6Hwr0O+fu4vtaqgzK4Wp5l/6BkrjpDejSX/67YD/yPmNv/evB/cliCtbTF3XcfOLw1h/fjHABT4RrQlcxU0Vb5hF3g9/+/Yvz/H/Y/P/2/KbM2V7iRtQIbVrz/pWUT5NLO4j+Nh/sfozD/++Hi8uMKWj0AAMDq+ATqqRafACoAAA==",
+      "expect": {
+        "digest": "sha256:0dc5d8a2fb332ca98a49a9d5ec09d1bf0c87a6e85a9c9ebac74e35ffdb6f45c8"
+      }
+    },
+    {
+      "id": "golden-tgz-dot-prefix",
+      "description": "Golden tree as produced by `tar -C dir .`: a './' directory member and './'-prefixed names (cleaned).",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/+2YTUrEMBiGq8sB71Bxn6Tp38qNK8VZCJ4gbQIJ9ic0Gah38Q4eYg6m7WyUVhgQm1byPZt0V8LL831vi3CwOGQgS5LTOTA9f3jO4zgPwjRwwMFY1g2v/ItLfr/cPwFhU3ZKW4M3lH8UEZpB/m7yZ3iD/qcp+O8s/wJvLP/odED+TvJ/fnzY71HNV8w/muWfxlEQEsh/cW5C86KqahcAXvLV/7pDg4xcxX9KJ/7TKIvBfyf+X+NCNdjInShlG0oFk8Az/8f+VyLb2xX7Xzrd/3kG+98JXAgNyvvsv6i1fV3Z/9n/H0pz8N9N/neLfvv9cv6ThED+Tq6vtehgDHrLE+vvBeOiM7hfzX+aTOd/Os7/HvxfHEpCzay8Rfj41hzfxx4AddAjdMVKIduKL7gFzv//nfmfDJUA9r+L6zeqbLkIG1YLsMHH779CNYgzu+A7zvf/bNr/MwL93w0Xlx9XsPEBAAC84xO9NYC2ACoAAA==",
+      "expect": {
+        "digest": "sha256:0dc5d8a2fb332ca98a49a9d5ec09d1bf0c87a6e85a9c9ebac74e35ffdb6f45c8"
+      }
+    },
+    {
+      "id": "golden-tgz-typeflag-nul",
+      "description": "Golden tree with old V7 regular members (typeflag NUL); a NUL member whose name ends in '/' is a directory.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/+2ZQU6EMBSG0eUk3qHGPaVQOm7cuNI4CxNPUGiTNkJpaCfBu3gHDzEHU8a4MLCYxEjJpO/bwK55efne+wuu7rX1DicLko0wSr+fI9Pn/J1kLKMJSkKwd5734/H/UeTv4s6El6fH3S5txar9J7P+FwT6H4Qb5F5102wSIErcz/zv9yZ1aiX/83ziP9lSBv4H8f8aV9pgpzayVh1SGiZBVHBc4Tr1g181/5XT/V9S2P9BEFJaUD5eZGv92+r+T/M/yUgO/ofgfuG735/mf7ZleQH9D1K+tbKHMRgtz3x4kFzI3uFhNf/n978yLxM0gP+LQ26R5V7dHd7N4eOYAyAMRoVteC1V14gFt8Dp77906n9x9B/2f4Dyja47IZHhrQQb4qPSJhXcL3rG6fzPZv9/GOT/MFxcfl7BzgcAAIiOL7NcxmUAJAAA",
+      "expect": {
+        "digest": "sha256:0dc5d8a2fb332ca98a49a9d5ec09d1bf0c87a6e85a9c9ebac74e35ffdb6f45c8"
+      }
+    },
+    {
+      "id": "golden-tgz-unclean-names",
+      "description": "Golden tree with empty and '.' segments ('a//b/./c.txt', './scripts//run.sh'): names are cleaned, not refused.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/+2ZQUrEMBSGq8sB7xBxn6SZdOrGjSvFWQieIG0DCbZpaDJQ7+IdPMQcTDuuhs5iREyK5H2blGzCo3zvf2lfnh63W9w1WUDoxIbz73VivlKaHz0f9nO6LnmGaBaBnfNimI7/iyKPi/sn3CD3qtt2lQFJgomrB229I2TYGezUEv4zNvOfMc7A/yj+X5NKG+LUStaqR0pDJ0gKQUhFMKmxH/1i+U+Lmf855RT8j0EjpQXl00V21r+FlP9H/tMT/0vI/yjcB777/ar/07Kka3j/Ucq3Vg7QBpPlWYwPUjRycGRczP+T+19esCJDI/gfnPwWWeHV3f7d7D8OcwAMg0lhW1FL1bdNwBQ4//2Xz/3n00gA+R+jfKPrvpHIiE6CDelRaYMb4YOecX7+38z//3AO838cLi4/ryDzAQAAkuMLGpY49QAiAAA=",
+      "expect": {
+        "digest": "sha256:0dc5d8a2fb332ca98a49a9d5ec09d1bf0c87a6e85a9c9ebac74e35ffdb6f45c8"
+      }
+    },
+    {
+      "id": "golden-tgz-gnu-longname",
+      "description": "Golden tree where every member name is carried in a GNU 'L' long-name entry.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/+2ZPU7DMBiGDWMl7mDU3X917RWxIbJxgvxYxGrrREkqwV24A4fowaDqgkgmhtpIfp/FUbbo0+vHb8w44w9FF14LH3bkOogzRuvLema+CiHlz/PlvbVmQ2hBInAcp3KglGTKy/NTUbBDQwDmnyz/Yp5/YTWhAvm/Oms67vx+v0IS8oT9C//bhf+thP9jMNaD76eRD8fAxhZ5wPwT5F+p3/mXYqsM/B/F//e88oGP7crVbUdbj5MA/B/d/2rZ/zX8H4OSV7xm09uEKGD+qfIvtvP8bxT6fxQa53ooH/6H//PEHfrpHf4nmH9K/y/+/2+tgv+z2f+X5z9rDPb/GDzi7jdrYsz/7/k3Wmyw/0f5/L53A2KA/of+lyWnj3D6RP8jmH9C/0s9v/9V0sL/UT4/+LprHA3lwSEN8H+a/Iul/xX8H4PKB9aUsD/mn7L/m3n+pUb/j8PN7dcdLoABACA7vgECMRPjADoAAA==",
+      "expect": {
+        "digest": "sha256:0dc5d8a2fb332ca98a49a9d5ec09d1bf0c87a6e85a9c9ebac74e35ffdb6f45c8"
+      }
+    },
+    {
+      "id": "golden-tgz-ustar-prefix",
+      "description": "Golden tree under root my-skill/ where the root is carried in the ustar prefix field.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/+2YT0rEMBSHo8sB7xBxbZP+SWflxpXiLARPkGkCCbZpaFLo3MU7eIg5mHYGhKEuBsS2U/K+TUo3aQjf+73Xt5fnzSaqBBoR2pNn2XHtGa6UxifPh/dxQlmOMEUT0DrPm377/zjk6eGq3b1712WJLps7fPzKFQKCxBWNtt6RpjWRUzP5nyQD/1PWlwTwfwr/b8lWG+LUShaqxkpDJQgKTrakiHzn58x/yob5n1LI/0kQUlpQPlxkZf1udv9/9f+MZeD/FDyOPPv9rf7Hac7g/ic5vrWygTIYLK+8e5JcyMaRbjb/03ToP0vWCHdL9n8hJGtsuVcPP+WK7D/M/vPQEEBXGAK25IVUdSlGTIHz/3+zof8ZXXr+L4TW6KIWEhteSbAhPLbaRIL7Ufc43//nw/mvnwCh/5+Eq+uvG4h6AACA4PgGStOUrgAiAAA=",
+      "expect": {
+        "digest": "sha256:0dc5d8a2fb332ca98a49a9d5ec09d1bf0c87a6e85a9c9ebac74e35ffdb6f45c8"
+      }
+    },
+    {
+      "id": "golden-tgz-multimember-gzip",
+      "description": "Golden tree in a gzip stream made of two concatenated gzip members.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/wv29vTx0ctNYaAhMAACMxMTMA0E6LSBgSESGyRuaGBsbsKgYMBAB1BaXJJYBLSeGp5E9twQAcoKxdmZOTlcDKNgRILi5KLMgpJi/aLSPL3ijAHK/0ZGaPnfyMDIbDT/0wMAAHcdIz4ABgAAH4sIAAAAAAAC/+2YPWrEMBCFnZQLuYNCeusnsp1mm1QpcwXZGpBhLQtbAecue4ccYg+WKKkWNUsg0hI0XzODmmEk3sxDD/e0Hy1dzQ4GMxMz7iqkIBTt6VD7zSeswQKtlD8xEMdAc5aHc85aISvCclzA2+rVEsr/RZPnzf0TNIBDyZcLTM6/X13/Uc456wTqPwfP9aRT1/j1/Gddxx7x/bO07xwsOAaL5VVtL6A0LCvdrqZ/IeL534imIhvqPzn8iTjlzf50tKePbx+AZrAo3EENYOaDTrgFLuqfy1j/MlgC3P852rfjMGsgVk2AaiiPfrS1Vj5pjcv+v43/f6RE/5+Hm9vPO9z5CIIgxfEFajgezgAcAAA=",
+      "expect": {
+        "digest": "sha256:0dc5d8a2fb332ca98a49a9d5ec09d1bf0c87a6e85a9c9ebac74e35ffdb6f45c8"
+      }
+    },
+    {
+      "id": "golden-tgz-trailing-after-end",
+      "description": "Golden tree; data after the tar end-of-archive marker is not read.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/+2YMU7DMBSGA2Ml7mDEnjiuk7CwMIHogMQJnNiqLRLHsl0pvQt34BA9GKRMVRgqIeKo8vsWR16sp+h7/7PfXp43m7TjyYzgkZLSn3VkumKcn3wf93O8rmiCcBKAnfPMjsf/R5GnxV0Id8i9q7ZdJUCUuMYq411mdzp1ciH/CZn4TzApwf8g/t9mtdKZkyvRyB5JBZ0gKlhWZ03qB79k/uNimv8lgfwPAhfCgPLxIjrj94v7P53/c1wR8D8EjzPf/f7U/3FV4TX8/yDlGyMstMFoeWXDk2BcWJcNi/n/6/6XF6RI0AD+z05+jwzz8uHwoQ+fxzkAhsGoMC1rhOxbPmMKnH//pVP/6TgSQP6HKF+rpucCadYJsCE+aqVTzvysZ5yf/8vp+w+lMP+H4er66wYyHwAAIDrUVvdWcOQtU63SW1TvvXDf6KNDYhYiAAA=",
+      "expect": {
+        "digest": "sha256:0dc5d8a2fb332ca98a49a9d5ec09d1bf0c87a6e85a9c9ebac74e35ffdb6f45c8"
+      }
+    },
+    {
+      "id": "golden-zip-flat",
+      "description": "Golden tree, flat .zip, stored.",
+      "form": "zip",
+      "archive_b64": "UEsDBBQAAAAAAAAAIQAL/UyQCAAAAAgAAAAIAAAAU0tJTEwubWQjIHNraWxsClBLAwQUAAAAAAAAACEALzra6RIAAAASAAAADgAAAHNjcmlwdHMvcnVuLnNoIyEvYmluL3NoCmVjaG8gaGkKUEsDBBQAAAAAAAAAIQCCuJ4nBQAAAAUAAAAJAAAAYS9iL2MudHh0ZGVlcApQSwMEFAAAAAAAAAAhAAAAAAAAAAAAAAAAAAkAAABlbXB0eS50eHRQSwMEFAAAAAAAAAAhAJzfX24FAAAABQAAAAQAAABCLm1kdXBwZXJQSwMEFAAACAAAAAAhAHjVLx0MAAAADAAAAAkAAADDnG7Dry50eHR1bmljb2RlIG5hbWVQSwMEFAAAAAAAAAAhACbjSM0GAAAABgAAAAcAAABiaW4uZGF0AAEC/w0KUEsBAhQDFAAAAAAAAAAhAAv9TJAIAAAACAAAAAgAAAAAAAAAAAAAAKSBAAAAAFNLSUxMLm1kUEsBAhQDFAAAAAAAAAAhAC862ukSAAAAEgAAAA4AAAAAAAAAAAAAAKSBLgAAAHNjcmlwdHMvcnVuLnNoUEsBAhQDFAAAAAAAAAAhAIK4nicFAAAABQAAAAkAAAAAAAAAAAAAAKSBbAAAAGEvYi9jLnR4dFBLAQIUAxQAAAAAAAAAIQAAAAAAAAAAAAAAAAAJAAAAAAAAAAAAAACkgZgAAABlbXB0eS50eHRQSwECFAMUAAAAAAAAACEAnN9fbgUAAAAFAAAABAAAAAAAAAAAAAAApIG/AAAAQi5tZFBLAQIUAxQAAAgAAAAAIQB41S8dDAAAAAwAAAAJAAAAAAAAAAAAAACkgeYAAADDnG7Dry50eHRQSwECFAMUAAAAAAAAACEAJuNIzQYAAAAGAAAABwAAAAAAAAAAAAAApIEZAQAAYmluLmRhdFBLBQYAAAAABwAHAH4BAABEAQAAAAA=",
+      "expect": {
+        "digest": "sha256:0dc5d8a2fb332ca98a49a9d5ec09d1bf0c87a6e85a9c9ebac74e35ffdb6f45c8"
+      }
+    },
+    {
+      "id": "golden-zip-root",
+      "description": "Golden tree under pkg/ in a deflated .zip; pkg/SKILL.md exists, so the root is stripped.",
+      "form": "zip",
+      "archive_b64": "UEsDBBQAAAAIAAAAIQAL/UyQCgAAAAgAAAAMAAAAcGtnL1NLSUxMLm1kU1Yozs7MyeECAFBLAwQUAAAACAAAACEALzra6RQAAAASAAAAEgAAAHBrZy9zY3JpcHRzL3J1bi5zaFNW1E/KzNMvzuBKTc7IV8jI5AIAUEsDBBQAAAAIAAAAIQCCuJ4nBwAAAAUAAAANAAAAcGtnL2EvYi9jLnR4dEtJTS3gAgBQSwMEFAAAAAgAAAAhAAAAAAACAAAAAAAAAA0AAABwa2cvZW1wdHkudHh0AwBQSwMEFAAAAAgAAAAhAJzfX24HAAAABQAAAAgAAABwa2cvQi5tZCstKEgtAgBQSwMEFAAACAgAAAAhAHjVLx0OAAAADAAAAA0AAABwa2cvw5xuw68udHh0K83LTM5PSVXIS8xNBQBQSwMEFAAAAAgAAAAhACbjSM0IAAAABgAAAAsAAABwa2cvYmluLmRhdGNgZPrPywUAUEsBAhQDFAAAAAgAAAAhAAv9TJAKAAAACAAAAAwAAAAAAAAAAAAAAKSBAAAAAHBrZy9TS0lMTC5tZFBLAQIUAxQAAAAIAAAAIQAvOtrpFAAAABIAAAASAAAAAAAAAAAAAACkgTQAAABwa2cvc2NyaXB0cy9ydW4uc2hQSwECFAMUAAAACAAAACEAgrieJwcAAAAFAAAADQAAAAAAAAAAAAAApIF4AAAAcGtnL2EvYi9jLnR4dFBLAQIUAxQAAAAIAAAAIQAAAAAAAgAAAAAAAAANAAAAAAAAAAAAAACkgaoAAABwa2cvZW1wdHkudHh0UEsBAhQDFAAAAAgAAAAhAJzfX24HAAAABQAAAAgAAAAAAAAAAAAAAKSB1wAAAHBrZy9CLm1kUEsBAhQDFAAACAgAAAAhAHjVLx0OAAAADAAAAA0AAAAAAAAAAAAAAKSBBAEAAHBrZy/DnG7Dry50eHRQSwECFAMUAAAACAAAACEAJuNIzQgAAAAGAAAACwAAAAAAAAAAAAAApIE9AQAAcGtnL2Jpbi5kYXRQSwUGAAAAAAcABwCaAQAAbgEAAAAA",
+      "expect": {
+        "digest": "sha256:0dc5d8a2fb332ca98a49a9d5ec09d1bf0c87a6e85a9c9ebac74e35ffdb6f45c8"
+      }
+    },
+    {
+      "id": "golden-zip-dir-entries",
+      "description": "Golden tree in a .zip with explicit directory entries (ignored).",
+      "form": "zip",
+      "archive_b64": "UEsDBBQAAAAAAAAAIQAAAAAAAAAAAAAAAAAIAAAAc2NyaXB0cy9QSwMEFAAAAAAAAAAhAAAAAAAAAAAAAAAAAAIAAABhL1BLAwQUAAAAAAAAACEAAAAAAAAAAAAAAAAABAAAAGEvYi9QSwMEFAAAAAAAAAAhAAv9TJAIAAAACAAAAAgAAABTS0lMTC5tZCMgc2tpbGwKUEsDBBQAAAAAAAAAIQAvOtrpEgAAABIAAAAOAAAAc2NyaXB0cy9ydW4uc2gjIS9iaW4vc2gKZWNobyBoaQpQSwMEFAAAAAAAAAAhAIK4nicFAAAABQAAAAkAAABhL2IvYy50eHRkZWVwClBLAwQUAAAAAAAAACEAAAAAAAAAAAAAAAAACQAAAGVtcHR5LnR4dFBLAwQUAAAAAAAAACEAnN9fbgUAAAAFAAAABAAAAEIubWR1cHBlclBLAwQUAAAIAAAAACEAeNUvHQwAAAAMAAAACQAAAMOcbsOvLnR4dHVuaWNvZGUgbmFtZVBLAwQUAAAAAAAAACEAJuNIzQYAAAAGAAAABwAAAGJpbi5kYXQAAQL/DQpQSwECFAMUAAAAAAAAACEAAAAAAAAAAAAAAAAACAAAAAAAAAAAABAA7UEAAAAAc2NyaXB0cy9QSwECFAMUAAAAAAAAACEAAAAAAAAAAAAAAAAAAgAAAAAAAAAAABAA7UEmAAAAYS9QSwECFAMUAAAAAAAAACEAAAAAAAAAAAAAAAAABAAAAAAAAAAAABAA7UFGAAAAYS9iL1BLAQIUAxQAAAAAAAAAIQAL/UyQCAAAAAgAAAAIAAAAAAAAAAAAAACkgWgAAABTS0lMTC5tZFBLAQIUAxQAAAAAAAAAIQAvOtrpEgAAABIAAAAOAAAAAAAAAAAAAACkgZYAAABzY3JpcHRzL3J1bi5zaFBLAQIUAxQAAAAAAAAAIQCCuJ4nBQAAAAUAAAAJAAAAAAAAAAAAAACkgdQAAABhL2IvYy50eHRQSwECFAMUAAAAAAAAACEAAAAAAAAAAAAAAAAACQAAAAAAAAAAAAAApIEAAQAAZW1wdHkudHh0UEsBAhQDFAAAAAAAAAAhAJzfX24FAAAABQAAAAQAAAAAAAAAAAAAAKSBJwEAAEIubWRQSwECFAMUAAAIAAAAACEAeNUvHQwAAAAMAAAACQAAAAAAAAAAAAAApIFOAQAAw5xuw68udHh0UEsBAhQDFAAAAAAAAAAhACbjSM0GAAAABgAAAAcAAAAAAAAAAAAAAKSBgQEAAGJpbi5kYXRQSwUGAAAAAAoACgAWAgAArAEAAAAA",
+      "expect": {
+        "digest": "sha256:0dc5d8a2fb332ca98a49a9d5ec09d1bf0c87a6e85a9c9ebac74e35ffdb6f45c8"
+      }
+    },
+    {
+      "id": "single-empty-file",
+      "description": "A tree of one empty SKILL.md.",
+      "form": "tree",
+      "tree": [
+        {
+          "path": "SKILL.md",
+          "type": "file",
+          "data_b64": ""
+        }
+      ],
+      "expect": {
+        "digest": "sha256:15ac37a474662f0cd8b29653bf1d0ee82d0591d5c58ab85caeda51dd965eff36"
+      }
+    },
+    {
+      "id": "framing-boundary-1",
+      "description": "Framing keeps path and content apart: {'ab': ''} ...",
+      "form": "tree",
+      "tree": [
+        {
+          "path": "ab",
+          "type": "file",
+          "data_b64": ""
+        }
+      ],
+      "expect": {
+        "digest": "sha256:eb80c18ce74f596fb12ebf5a753965fa6a7f79c766221fd513a5cb9acc888193"
+      }
+    },
+    {
+      "id": "framing-boundary-2",
+      "description": "... and {'a': 'b'} must differ (an unframed sha256(path||bytes) would collide).",
+      "form": "tree",
+      "tree": [
+        {
+          "path": "a",
+          "type": "file",
+          "data_b64": "Yg=="
+        }
+      ],
+      "expect": {
+        "digest": "sha256:8c93445d1af5fc37f2c27749017839ca42a5ea819930ec2cabfc84606fba4626"
+      }
+    },
+    {
+      "id": "sort-utf8-bytewise",
+      "description": "Paths are sorted by their UTF-8 bytes: U+FF61 (EF BD A1) sorts before U+1F600 (F0 9F 98 80); UTF-16 order would reverse them.",
+      "form": "tree",
+      "tree": [
+        {
+          "path": "\ud83d\ude00.md",
+          "type": "file",
+          "data_b64": "ZW1vamk="
+        },
+        {
+          "path": "\uff61.md",
+          "type": "file",
+          "data_b64": "aGFsZndpZHRo"
+        },
+        {
+          "path": "SKILL.md",
+          "type": "file",
+          "data_b64": "eA=="
+        }
+      ],
+      "expect": {
+        "digest": "sha256:9f3b7c14fa65d8ab975d53023b4e66068a77f4296711f66ea6b1b6d586b9bb65"
+      }
+    },
+    {
+      "id": "sort-case-bytewise",
+      "description": "Uppercase sorts before lowercase (bytewise), not case-insensitively.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/0vSy01hoDEwAAIzExMwDQToNBAYIrFB4ubmxuYMCgYMdAClxSWJRUArqeFJZM8NEWDIMApGMgj29vTxoXEZQHL+NzQwNjcZzf/0AEajWWBEA8fBWf+bmZuN5n96AOPRLDAKRsEoGAUjEgAAA+cPfgAQAAA=",
+      "expect": {
+        "digest": "sha256:bf761c2a01c933883d99b7971f47698784fdfbce9f17517fd0db945f94945831"
+      }
+    },
+    {
+      "id": "unicode-nfc-only",
+      "description": "A name in NFC (U+00E9). No Unicode normalization: compare unicode-nfd-only.",
+      "form": "tree",
+      "tree": [
+        {
+          "path": "caf\u00e9.md",
+          "type": "file",
+          "data_b64": "eA=="
+        }
+      ],
+      "expect": {
+        "digest": "sha256:aabafce66d9d3dce229eaac8102f8e573122f761400c1078e1ba1fca49b1459a"
+      }
+    },
+    {
+      "id": "unicode-nfd-only",
+      "description": "The same name in NFD (e + U+0301) gives a different digest.",
+      "form": "tree",
+      "tree": [
+        {
+          "path": "cafe\u0301.md",
+          "type": "file",
+          "data_b64": "eA=="
+        }
+      ],
+      "expect": {
+        "digest": "sha256:ea8e548f45f209c1e259a6927e5aa24b670cd60f086e4fb04edcb2227c3dc853"
+      }
+    },
+    {
+      "id": "root-not-stripped-lowercase-skill-md",
+      "description": "All files under pkg/, but the entrypoint is pkg/skill.md (wrong case): the root is NOT stripped (exact-case SKILL.md only).",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/yvITtcvzs7MydHLTWGgETAAAjMTEzANBOg0EJggsYHihoYmRgYMCgYMdAClxSWJRUDrqeFJZM8NEaCsUMzFMApGLCgA5v8KvZKKEhraQTj/G6LlfwNzM9PR/E8PUDGaBUbBKBgFo2BEAgAPc70DAAwAAA==",
+      "expect": {
+        "digest": "sha256:a28b316584311b1084d6a6898af723e399535ef81d10be6c83210d2de5e589b1"
+      }
+    },
+    {
+      "id": "root-not-stripped-nested-entrypoint",
+      "description": "All files under pkg/, but SKILL.md is only at pkg/sub/SKILL.md: not stripped.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/yvITtcvLk3SD/b29PHRy01hoAEwAAIzExMwDQToNBCYILGB4oaG5qaGDAoGDHQApcUliUVA66nhSWTPDRGgrFDMxTAKRiwoAOb/Cr2SihIa2kE4/xui5X8DczPT0fxPD1AxmgVGwSgYBaNgRAIAfi7jCgAMAAA=",
+      "expect": {
+        "digest": "sha256:0efba0672498cae210786838fecbe5463d4d074e10496133a366ced5203a64ee"
+      }
+    },
+    {
+      "id": "root-not-stripped-two-tops",
+      "description": "Two top-level directories: not stripped.",
+      "form": "zip",
+      "archive_b64": "UEsDBBQAAAAAAAAAIQAHWklPBAAAAAQAAAAKAAAAYS9TS0lMTC5tZCMgcwpQSwMEFAAAAAAAAAAhAIMW3IwBAAAAAQAAAAMAAABiL3h4UEsBAhQDFAAAAAAAAAAhAAdaSU8EAAAABAAAAAoAAAAAAAAAAAAAAKSBAAAAAGEvU0tJTEwubWRQSwECFAMUAAAAAAAAACEAgxbcjAEAAAABAAAAAwAAAAAAAAAAAAAApIEsAAAAYi94UEsFBgAAAAACAAIAaQAAAE4AAAAAAA==",
+      "expect": {
+        "digest": "sha256:b59ab0f9c5a822e2df3774ebaf4745eb701fa987afecb3887170dbcf5e8c537d"
+      }
+    },
+    {
+      "id": "root-not-stripped-top-level-file",
+      "description": "A top-level file next to pkg/: not stripped.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/yvITtcP9vb08dHLTWGgETAAAjMTEzANBOg0EJggsYHihoaGZgYMCgYMdAClxSWJRUDrqeFJZM8NEaCsUMzFMApGLAhydXTxdaVh5icq/xui5X8DE1Pj0fxPD1A0mgVGwSgYBaNgRAIAJan2GgAMAAA=",
+      "expect": {
+        "digest": "sha256:0a1b03d32bcfbf9f20f7ca81ad19a7d2862065d0842c669217a87c8877e9fed2"
+      }
+    },
+    {
+      "id": "root-stripped-once",
+      "description": "outer/SKILL.md and outer/inner/SKILL.md: exactly one level is stripped (SKILL.md, inner/SKILL.md).",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/8svLUkt0g/29vTx0ctNYaAJMAACMxMTMA0E6DQQGCKxgeKGhqbGRgwKBgx0AKXFJYlFQOup4Ulkzw0RYMgwCkYyyAfn/8y8PBqWAqTnfyMzE9PR/E8PYDSaBUbBKBgFo2BEAgAlxXJtAAwAAA==",
+      "expect": {
+        "digest": "sha256:5eec1315580b0dc021ac3ea4f5c5945d1c59a62cad6e4ba0e377fed2f7d3609e"
+      }
+    },
+    {
+      "id": "root-stripped-equals-flat",
+      "description": "outer/SKILL.md + outer/inner/SKILL.md stripped equals the flat tree SKILL.md + inner/SKILL.md.",
+      "form": "tree",
+      "tree": [
+        {
+          "path": "SKILL.md",
+          "type": "file",
+          "data_b64": "MQ=="
+        },
+        {
+          "path": "inner/SKILL.md",
+          "type": "file",
+          "data_b64": "Mg=="
+        }
+      ],
+      "expect": {
+        "digest": "sha256:5eec1315580b0dc021ac3ea4f5c5945d1c59a62cad6e4ba0e377fed2f7d3609e"
+      }
+    },
+    {
+      "id": "directory-empty-subdir-ignored",
+      "description": "A tree with an empty directory: directories are not part of the digest.",
+      "form": "tree",
+      "tree": [
+        {
+          "path": "SKILL.md",
+          "type": "file",
+          "data_b64": "eA=="
+        },
+        {
+          "path": "empty",
+          "type": "dir"
+        }
+      ],
+      "expect": {
+        "digest": "sha256:26a58e67be3a8618de6b26fe029ffe96544e1f052f68be7b40893e6a44bd9009"
+      }
+    },
+    {
+      "id": "directory-no-empty-subdir",
+      "description": "The same tree without the empty directory has the same digest.",
+      "form": "tree",
+      "tree": [
+        {
+          "path": "SKILL.md",
+          "type": "file",
+          "data_b64": "eA=="
+        }
+      ],
+      "expect": {
+        "digest": "sha256:26a58e67be3a8618de6b26fe029ffe96544e1f052f68be7b40893e6a44bd9009"
+      }
+    },
+    {
+      "id": "tgz-pax-long-path",
+      "description": "A 150-byte path carried in a pax 'path' record.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/wv29vTx0ctNYaAhMAACMxMTMA0E6DQQGCKxgeKGBsbmJgwKBgx0AKXFJYlFQOup4Ulkzw0RUMEwCkYyCEis8EhNTEktKtavGKj8b2Rsgpb/DU2NjRgUKkbzP82BoamZQkFiSYZtin7eIAJ6JRUlXKO5k/aAHtFOuP5Hy//GJiZmBqP1Pz1ATn5e+mguGAWjYBSMgpEHACTuQlsAEAAA",
+      "expect": {
+        "digest": "sha256:c2f6c726e072797814cd346536ad99996a1d1762d679b99880d7cb14d6edc85e"
+      }
+    },
+    {
+      "id": "limits-at-bound",
+      "description": "A 4-byte file with max_file_bytes=4 is accepted (limits refuse only above the bound).",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/wv29vTx0ctNYaAhMAACMxMTMA0E6DQQmCCxgeKGBsbm5gwKBgx0AKXFJYlFQOup4Ulkzw0RYGhkbMIwCkbBKBgFo2DEAQD4814dAAgAAA==",
+      "limits": {
+        "max_file_bytes": 4
+      },
+      "expect": {
+        "digest": "sha256:63e261ece32311d5973ef874eb4e1961c5fb23076aed81546d67d5fd63434e63"
+      }
+    },
+    {
+      "id": "tgz-symlink",
+      "description": "A symlink member is refused, never skipped.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/wv29vTx0ctNYaAhMAACMxMTMA0E6DQQGCKxgeKGBsbmJgwKBgx0AKXFJYlFQOup4Ulkzw0RUMEwCkYyyMnMy6a1HYTzPxrb0NDI1JhBwSiYDoXTCM//o2AUjIKRCwC6cvshAAoAAA==",
+      "expect": {
+        "refusal": "non_regular"
+      }
+    },
+    {
+      "id": "tgz-symlink-escape",
+      "description": "A symlink pointing outside the tree.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/wv29vTx0ctNYaAhMAACMxMTMA0E6DQQGCKxgeKGBsbmJgwKBgx0AKXFJYlFQOup4Ulkzw0RUMEwCkYySC1JprkdhPO/AXr+NzExY1Aw0qeD60Z4/h8Fo2AUjFwAAGA3cKcACgAA",
+      "expect": {
+        "refusal": "non_regular"
+      }
+    },
+    {
+      "id": "tgz-hardlink",
+      "description": "A hard link member.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/wv29vTx0ctNYaAhMAACMxMTMA0E6DQQGCKxgeKGBsbmJgwKBgx0AKXFJYlFQOup4Ulkzw0RUMEwCkYyyKCDHYTzvwF6/jcFKlcwDKZD4TTC8/8oGAWjYOQCAIUC7JUACgAA",
+      "expect": {
+        "refusal": "non_regular"
+      }
+    },
+    {
+      "id": "tgz-char-device",
+      "description": "A character device member.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/wv29vTx0ctNYaAhMAACMxMTMA0E6DQQGCKxgeKGBsbmJgwKBgx0AKXFJYlFQOup4Ulkzw0RUMEwCkYySEkto7kdhPM/OtvczNycQcF4NP+PglEwCkYBzQAA+DuytgAKAAA=",
+      "expect": {
+        "refusal": "non_regular"
+      }
+    },
+    {
+      "id": "tgz-block-device",
+      "description": "A block device member.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/wv29vTx0ctNYaAhMAACMxMTMA0E6DQQGCKxgeKGBsbmJgwKBgx0AKXFJYlFQOup4Ulkzw0RUMEwCkYySMrJprkdhPM/OtvczNyIQcFkNP+PglEwCkYBzQAAKySvxgAKAAA=",
+      "expect": {
+        "refusal": "non_regular"
+      }
+    },
+    {
+      "id": "tgz-fifo",
+      "description": "A FIFO member.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/wv29vTx0ctNYaAhMAACMxMTMA0E6DQQGCKxgeKGBsbmJgwKBgx0AKXFJYlFQOup4Ulkzw0RUMEwCkYySMtMy6e1HYTzvwF6/jcwMWdQMBvN/6NgFIyCUUAzAABL8I5cAAoAAA==",
+      "expect": {
+        "refusal": "non_regular"
+      }
+    },
+    {
+      "id": "tgz-contiguous",
+      "description": "Typeflag '7' (contiguous file) is not a regular member here (Python's tarfile.isreg() would accept it).",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/wv29vTx0ctNYaAhMAACMxMTMA0E6DQQGCKxgeKGBsbmJgwKBgx0AKXFJYlFQOup4Ulkzw0RUMEwCkYySKaDHYTzvwlq/jcwNzY1ZlAwH83/NAcpiSWJo7lgFIyCUTAKRh4AAJX6r0YADAAA",
+      "expect": {
+        "refusal": "non_regular"
+      }
+    },
+    {
+      "id": "tgz-pax-global-header",
+      "description": "A pax global header ('g', as written by `git archive`) is refused: its records could rename every following member in some readers.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/ytIrIhPz8lPSsyJz0hNTEktYqA+MAACMxMTMA0E6LSBgaEpgg0SNzQyMzZmUEhnoAMoLS5JLAJaTw1PIntuiABDY4Xk/Nzc1LwS2wouhlEw0kCwt6ePj15uCi3tIJj/DQzR8r+BsbkJg4LBaP6nOagYzQKjYBSMglEwIgEA4LnInQAMAAA=",
+      "expect": {
+        "refusal": "pax_global_header"
+      }
+    },
+    {
+      "id": "tgz-dir-with-data",
+      "description": "A directory member that declares data.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/wv29vTx0ctNYaAhMAACMxMTMA0E6DQQGCKxgeKGBsbmJgwKBgx0AKXFJYlFQOup4Ulkzw0RUMEwCkYySNGnvR2E878xav43MDcxNmBQMB3N/zQHiUnJo5lgFIyCUTAKRiAAAPpNGS0ADAAA",
+      "expect": {
+        "refusal": "unsafe_path"
+      }
+    },
+    {
+      "id": "tgz-regular-trailing-slash",
+      "description": "A regular member (typeflag '0') whose name ends in '/'.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/wv29vTx0ctNYaAhMAACMxMTMA0E6DQQGCKxgeKGBsbmJgwKBgx0AKXFJYlFQOup4Ulkzw0RUMEwCkYyqNCnvR2E8z8629zEZDT/j4JRMApGAU0BAHwTy/wACgAA",
+      "expect": {
+        "refusal": "unsafe_path"
+      }
+    },
+    {
+      "id": "tgz-absolute",
+      "description": "An absolute member path.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/wv29vTx0ctNYaAhMAACMxMTMA0E6DQQGCKxgeKGBsbmJgwKBgx0AKXFJYlFQOup4Ulkzw0RUMEwCkYy0E8tSdYvSCwuLk8ZRPnf0MjUaDT/j+b/UTAKRsEoGAW0AgA6bhSTAAwAAA==",
+      "expect": {
+        "refusal": "unsafe_path"
+      }
+    },
+    {
+      "id": "tgz-dotdot-escape",
+      "description": "A path escaping the root.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/wv29vTx0ctNYaAhMAACMxMTMA0E6DQQGCKxgeKGBsbmJgwKBgx0AKXFJYlFQOup4Ulkzw0RUMEwCkYy0NPTTy3LzGEYZPnfyNxwNP+P5v9RMApGwSgYBbQCAP83PEYADAAA",
+      "expect": {
+        "refusal": "unsafe_path"
+      }
+    },
+    {
+      "id": "tgz-dotdot-inner-escape",
+      "description": "'a/../../evil' escapes after cleaning.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/wv29vTx0ctNYaAhMAACMxMTMA0E6DQQGCKxgeKGBsbmJgwKBgx0AKXFJYlFQOup4Ulkzw0RUMEwCkYySNTX0wOh1LLMnEGU/82NRvP/aP4fBaNgFIyCUUAzAADC4vbdAAwAAA==",
+      "expect": {
+        "refusal": "unsafe_path"
+      }
+    },
+    {
+      "id": "tgz-dotdot-inside",
+      "description": "'a/../b' stays inside after cleaning but any '..' segment is refused.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/wv29vTx0ctNYaAhMAACMxMTMA0E6DQQGCKxgeKGBsbmJgwKBgx0AKXFJYlFQOup4Ulkzw0RUMEwCkYySNTX09NPoq0dJOd/A3Nzc+PR/D+a/0fBKBgFo2AU0AoAAM/XSdAADAAA",
+      "expect": {
+        "refusal": "unsafe_path"
+      }
+    },
+    {
+      "id": "tgz-dotdot-dir-member",
+      "description": "A directory member '../' is validated and refused even though directories are not digested.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/9PT02egNTAAAjMTEzANBOg0Fra5iaEpg4IpAx1AaXFJYhHQSmp4EtlzQwQEe3v6+Ojlpgxs/Buixr+hgbG5CYOCwWj80xxUMIyCUTAKRsEoGIkAAJcURrsACgAA",
+      "expect": {
+        "refusal": "unsafe_path"
+      }
+    },
+    {
+      "id": "tgz-backslash",
+      "description": "A backslash in a name (a separator on Windows).",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/wv29vTx0ctNYaAhMAACMxMTMA0E6DQQGCKxgeKGBsbmJgwKBgx0AKXFJYlFQOup4Ulkzw0RUMEwCkYySIxJ0iupKGEYZPnfxNR4NP+P5v9RMApGwSgYBbQCAFSj9o4ADAAA",
+      "expect": {
+        "refusal": "unsafe_path"
+      }
+    },
+    {
+      "id": "tgz-drive-letter",
+      "description": "A drive-letter path.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/wv29vTx0ctNYaAhMAACMxMTMA0E6DQQGCKxgeKGBsbmJgwKBgx0AKXFJYlFQOup4Ulkzw0RUMEwCkYycLbSr9ArqSgZZPnfxMxgNP+P5v9RMApGwSgYBbQCAFhNDeEADAAA",
+      "expect": {
+        "refusal": "unsafe_path"
+      }
+    },
+    {
+      "id": "tgz-control-char",
+      "description": "A newline in a name.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/wv29vTx0ctNYaAhMAACMxMTMA0E6DQQGCKxgeKGBsbmJgwKBgx0AKXFJYlFQOup4Ulkzw0RUMEwCkYySORK0iupKGEYbPnf2HA0/4/m/1EwCkbBKBgFtAIAY4KVbQAMAAA=",
+      "expect": {
+        "refusal": "unsafe_path"
+      }
+    },
+    {
+      "id": "tgz-dot-only",
+      "description": "A regular member named '.'.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/wv29vTx0ctNYaAhMAACMxMTMA0E6DQQGCKxgeKGBsbmJgwKBgx0AKXFJYlFQOup4Ulkzw0RUMEwCkYy0KODHSTnfwNzI9PR/D+a/0fBKBgFo2AU0AwAAP5W7EUADAAA",
+      "expect": {
+        "refusal": "unsafe_path"
+      }
+    },
+    {
+      "id": "tgz-invalid-utf8",
+      "description": "A name that is not valid UTF-8.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/wv29vTx0ctNYaAhMAACMxMTMA0E6DQQGCKxgeKGBsbmJgwKBgx0AKXFJYlFQOup4Ulkzw0RUMEwCkYySEpM+a9XUlEyuPK/oYGZ0Wj+H83/o2AUjIJRMApoBQARzuZGAAwAAA==",
+      "expect": {
+        "refusal": "invalid_name_encoding"
+      }
+    },
+    {
+      "id": "tgz-pax-nul",
+      "description": "A pax path containing NUL.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/wv29vTx0ctNYaAhMAACMxMTMA0E6DQQGCKxgeKGBsbmJgwKBgx0AKXFJYlFQOup4Ulkzw0RUMEwCkYyCEis8EhNTEktKtavGLD8b2iClv8NTY3MGBQqRvM/zYGhkUJBYkmGbSJDEtdobhh5IDGJ9naQXP8bmJsChUbr/9H6fxSMglEwCkYBjQAA/bWGEwAQAAA=",
+      "expect": {
+        "refusal": "unsafe_path"
+      }
+    },
+    {
+      "id": "tgz-duplicate",
+      "description": "The same path twice (a tar extractor keeps the last one).",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/wv29vTx0ctNYaAhMAACMxMTMA0E6DQQGCKxgeKGBsbmJgwKBgx0AKXFJYlFQOup4Ulkzw0RUMEwCkYyCB7N/yM6/1eOZoFRMApGwSgYkQAAqY1fYAAMAAA=",
+      "expect": {
+        "refusal": "collision"
+      }
+    },
+    {
+      "id": "tgz-duplicate-after-cleaning",
+      "description": "'a/b' and 'a//b' are the same path after cleaning.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/wv29vTx0ctNYaAhMAACMxMTMA0E6DQQGCKxgeKGBsbmJgwKBgx0AKXFJYlFQOup4Ulkzw0RUMEwCkYySNRPorkdJOd/A3NTM4PR/E8PYDiaBUZ4/qd9AUBG/jczNh/N//QARqNZYBSMglEwCkYkAAA44hyzABAAAA==",
+      "expect": {
+        "refusal": "collision"
+      }
+    },
+    {
+      "id": "tgz-case-collision",
+      "description": "README.md and readme.md collide on case-insensitive file systems.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/wv29vTx0ctNYaAhMAACMxMTMA0E6DQQGCKxgeKGBsbmJgwKBgx0AKXFJYlFQOup4Ulkzw0RUMEwCkYyCHJ1dPF1pW0BQEb+NzE1Hs3/9ACGo1lgRIOi1MSU3NRBl//NR/M/fYDRaBYYBaNgFIyCEQkAaPOzaAAQAAA=",
+      "expect": {
+        "refusal": "collision"
+      }
+    },
+    {
+      "id": "tgz-case-collision-unicode",
+      "description": "\u00c4.md and \u00e4.md collide (simple lowercase mapping).",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/+2VvQ3CMBBGXTOFJwBfcoSKHpQUSExwIpZSBBHlR/IAjMImLMaJKkpNAsjfa866xnLx/M75sSjW19LMiFMy5vdUplOh0Vn35NIdG+vMAgxdL61e/4lHjh/3JwQDYuYk4eCl9G23CV/zn7KJ/7RNnbEB/s8OsW2kr/bPu0ZgBR9io6nl4qtbrT/AD/WfWFfo/xL+QwH0H/1H/x/oP/qP/sfmfwIFAAAgSl4Alce4ABgAAA==",
+      "expect": {
+        "refusal": "collision"
+      }
+    },
+    {
+      "id": "tgz-case-collision-dotted-i",
+      "description": "U+0130 (\u0130) lowercases to 'i' under the simple mapping, so \u0130.md and i.md collide.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/wv29vTx0ctNYaAhMAACMxMTMA0E6DQQGCKxgeKGBsbmJgwKBgx0AKXFJYlFQOup4Ulkzw0RUMEwCkYyCEis8EhNTEktKtavGLD8b2iGlv8NTY0NGBQqRvM/zYGhiUJBYkmG7ZENwEqAazQ/jDRQkJOYnJqRnwMsAQZR/W9oAhQarf/pkf9Hs8CIBpk0bvuTlf8NzM1NzEbzPz2A0WgWGAWjYBSMghEJAJAHY8YAFAAA",
+      "expect": {
+        "refusal": "collision"
+      }
+    },
+    {
+      "id": "tgz-nfc-nfd-collision",
+      "description": "caf\u00e9.md (NFC) and cafe\u0301.md (NFD) collide on normalizing file systems.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/+2WMQ6CMBSGO3sKTqBtLeLijpHBxBO8QA0DRgKYdPU4nsPVQ/niYAiuUjT9v6XNW5oOX78edtssm58KMSKSWRnzWpnhyqjenudKLhMjIik8cGk7avj4b1yyf7k/wQkQMntyqaXCNu3CTea/HvqvYs3+O/g/OiqJaurKTU7H+407MIMSQVFXlNvyXPEL8EP9V4ZH6L8P/6EA+j95//Vn/2P034v/63f/7eOKDwD6j/6H5L+GAgAAECRP6V0UIwAYAAA=",
+      "expect": {
+        "refusal": "collision"
+      }
+    },
+    {
+      "id": "tgz-file-dir-conflict",
+      "description": "'a' is a file and the parent directory of 'a/b'.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/wv29vTx0ctNYaAhMAACMxMTMA0E6DQQGCKxgeKGBsbmJgwKBgx0AKXFJYlFQOup4Ulkzw0RUMEwCkYySKSDHSTnfwNzY2Pz0fxPD2A4mgVGdv7XTxqM+d/UzGA0/9MDGI1mgVEwCkbBKBiRAACMNNtHABAAAA==",
+      "expect": {
+        "refusal": "file_dir_conflict"
+      }
+    },
+    {
+      "id": "tgz-file-dir-conflict-case",
+      "description": "'A' is a file and 'a/b' needs directory 'a'.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/wv29vTx0ctNYaAhMAACMxMTMA0E6DQQGCKxgeKGBsbmJgwKBgx0AKXFJYlFQOup4Ulkzw0RUMEwCkYycKSDHSTnfwNzI3Pz0fxPD2A4mgVGNEjUTxqM+d/UzGA0/9MDGI1mgVEwCkbBKBiRAADVW1ETABAAAA==",
+      "expect": {
+        "refusal": "file_dir_conflict"
+      }
+    },
+    {
+      "id": "tgz-file-dir-member-conflict",
+      "description": "'d' is a file and also a directory member 'd/'.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/wv29vTx0ctNYaAhMAACMxMTMA0E6DQQGCKxgeKGBsbmJgwKBgx0AKXFJYlFQOup4Ulkzw0RUMEwCkYySNGnvR2E8z8629zEyJRBwXQ0/9M+/hkGQ/wbose/sYnRaPlPD2A4WgSOglEwCkbBiAQA3wgdYAAOAAA=",
+      "expect": {
+        "refusal": "file_dir_conflict"
+      }
+    },
+    {
+      "id": "tgz-empty",
+      "description": "An archive with only directory members has no regular file.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/yvITtdnoDEwAAIzExMwDQToNBa2ubmZMYOCKQMdQGlxSWIR0EpqeBLZc6NgFIyCUTDIAQAJwLn6AAYAAA==",
+      "expect": {
+        "refusal": "empty_tree"
+      }
+    },
+    {
+      "id": "tgz-no-members",
+      "description": "An archive with no members at all.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/2NgGAWjYBSMVAAALq+17wAEAAA=",
+      "expect": {
+        "refusal": "empty_tree"
+      }
+    },
+    {
+      "id": "directory-empty",
+      "description": "An empty directory.",
+      "form": "tree",
+      "tree": [],
+      "expect": {
+        "refusal": "empty_tree"
+      }
+    },
+    {
+      "id": "tgz-bad-checksum",
+      "description": "A member header with a wrong checksum after a valid member.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/wv29vTx0ctNYaAhMAACMxMTMA0E6DQQGCKxgeKGBsbmJgwKBgx0AKXFJYlFQOup4Ulkzw0RUMEwCkYyqNArqSihsR1k5H8jA9PR/D+a/0fBKBgFo2AU0AoAADmTj/EADAAA",
+      "expect": {
+        "refusal": "invalid_archive"
+      }
+    },
+    {
+      "id": "tgz-truncated-member",
+      "description": "A member whose data is cut off.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/wv29vTx0ctNYaAhMAACMxMTMA0E6DQQGCKxgeKGBsbmJgwKBgx0AKXFJYlFQOup4Ulkzw0RUMEwCkYyqNArqSihsR0E8r+xuZEBev43MjQfzf/0AJV0AABCeMxEZAYAAA==",
+      "expect": {
+        "refusal": "invalid_archive"
+      }
+    },
+    {
+      "id": "tgz-not-gzip",
+      "description": "A .tgz that is not gzip.",
+      "form": "tgz",
+      "archive_b64": "UEsDBCBub3QgZ3ppcA==",
+      "expect": {
+        "refusal": "invalid_archive"
+      }
+    },
+    {
+      "id": "limit-file-size",
+      "description": "A 5-byte file with max_file_bytes=4.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/wv29vTx0ctNYaAhMAACMxMTMA0E6DQQmCKxgeKGBiZASsGAgQ6gtLgksQhoPTU8iey5IQIMjYxNTBlGwSgYBaNgFIw0AAAYxe8SAAgAAA==",
+      "limits": {
+        "max_file_bytes": 4
+      },
+      "expect": {
+        "refusal": "limit_exceeded"
+      }
+    },
+    {
+      "id": "limit-total-size",
+      "description": "Two 3-byte files with max_total_bytes=5.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/wv29vTx0ctNYaAhMAACMxMTMA0E6DQQGCOxgeKGBsbmZgwKBgx0AKXFJYlFQOup4Ulkzw0RYGhkzDAKRi5IooMdJOd/A3NjE6PR/E8PYGJqNpoJRsEoGAWjYAQCAPm2Q/4ADAAA",
+      "limits": {
+        "max_total_bytes": 5
+      },
+      "expect": {
+        "refusal": "limit_exceeded"
+      }
+    },
+    {
+      "id": "limit-entries",
+      "description": "Three members (one a directory) with max_entries=2: directory members count.",
+      "form": "tgz",
+      "archive_b64": "H4sIAAAAAAAC/0vRZ6A5MAACMxMTMA0E6DQWtrmJkSmDgikDHUBpcUliEdBKangS2XNDBAR7e/r46OWmDGz8G6LGv6GBsbkJg4LBaPzTHBgyjIKRDFL0KwZB+W+IXv6bGRqO5n96AKPRLDAKRsEoGAUjEgAAPlQKLwAOAAA=",
+      "limits": {
+        "max_entries": 2
+      },
+      "expect": {
+        "refusal": "limit_exceeded"
+      }
+    },
+    {
+      "id": "zip-symlink",
+      "description": "A zip entry whose Unix mode is a symlink.",
+      "form": "zip",
+      "archive_b64": "UEsDBBQAAAAAAAAAIQCDFtyMAQAAAAEAAAAIAAAAU0tJTEwubWR4UEsDBBQAAAAAAAAAIQDn2E40CAAAAAgAAAAEAAAAbGlua1NLSUxMLm1kUEsBAhQDFAAAAAAAAAAhAIMW3IwBAAAAAQAAAAgAAAAAAAAAAAAAAKSBAAAAAFNLSUxMLm1kUEsBAhQDFAAAAAAAAAAhAOfYTjQIAAAACAAAAAQAAAAAAAAAAAAAAP+hJwAAAGxpbmtQSwUGAAAAAAIAAgBoAAAAUQAAAAAA",
+      "expect": {
+        "refusal": "non_regular"
+      }
+    },
+    {
+      "id": "zip-dos-dir-attribute",
+      "description": "A zip entry without a trailing '/' but with the MS-DOS directory attribute.",
+      "form": "zip",
+      "archive_b64": "UEsDBBQAAAAAAAAAIQCDFtyMAQAAAAEAAAAIAAAAU0tJTEwubWR4UEsDBBQAAAAAAAAAIQAAAAAAAAAAAAAAAAABAAAAZFBLAQIUAxQAAAAAAAAAIQCDFtyMAQAAAAEAAAAIAAAAAAAAAAAAAACkgQAAAABTS0lMTC5tZFBLAQIUABQAAAAAAAAAIQAAAAAAAAAAAAAAAAABAAAAAAAAAAAAEAAAACcAAABkUEsFBgAAAAACAAIAZQAAAEYAAAAAAA==",
+      "expect": {
+        "refusal": "non_regular"
+      }
+    },
+    {
+      "id": "zip-dir-with-data",
+      "description": "A zip directory entry ('d/') that carries data.",
+      "form": "zip",
+      "archive_b64": "UEsDBBQAAAAAAAAAIQCDFtyMAQAAAAEAAAAIAAAAU0tJTEwubWR4UEsDBBQAAAAAAAAAIQDCQSQ1AwAAAAMAAAACAAAAZC9hYmNQSwECFAMUAAAAAAAAACEAgxbcjAEAAAABAAAACAAAAAAAAAAAAAAApIEAAAAAU0tJTEwubWRQSwECFAMUAAAAAAAAACEAwkEkNQMAAAADAAAAAgAAAAAAAAAAAAAApIEnAAAAZC9QSwUGAAAAAAIAAgBmAAAASgAAAAAA",
+      "expect": {
+        "refusal": "unsafe_path"
+      }
+    },
+    {
+      "id": "zip-encrypted",
+      "description": "An entry flagged as encrypted.",
+      "form": "zip",
+      "archive_b64": "UEsDBBQAAAAAAAAAIQCDFtyMAQAAAAEAAAAIAAAAU0tJTEwubWR4UEsDBBQAAQAAAAAAIQCDFtyMAQAAAAEAAAAFAAAAZS50eHR4UEsBAhQDFAAAAAAAAAAhAIMW3IwBAAAAAQAAAAgAAAAAAAAAAAAAAKSBAAAAAFNLSUxMLm1kUEsBAhQDFAABAAAAAAAhAIMW3IwBAAAAAQAAAAUAAAAAAAAAAAAAAKSBJwAAAGUudHh0UEsFBgAAAAACAAIAaQAAAEsAAAAAAA==",
+      "expect": {
+        "refusal": "zip_encrypted"
+      }
+    },
+    {
+      "id": "zip-bzip2",
+      "description": "An entry compressed with bzip2 (only stored and deflate are allowed).",
+      "form": "zip",
+      "archive_b64": "UEsDBBQAAAAAAAAAIQCDFtyMAQAAAAEAAAAIAAAAU0tJTEwubWR4UEsDBC4AAAAMAAAAIQB3R9+OJwAAAAoAAAAFAAAAYi50eHRCWmg5MUFZJlNZZEbAcQAAAkCAAQAAQCAAIQCCCxdyRThQkGRGwHFQSwECFAMUAAAAAAAAACEAgxbcjAEAAAABAAAACAAAAAAAAAAAAAAApIEAAAAAU0tJTEwubWRQSwECLgMuAAAADAAAACEAd0ffjicAAAAKAAAABQAAAAAAAAAAAAAAgAEnAAAAYi50eHRQSwUGAAAAAAIAAgBpAAAAcQAAAAAA",
+      "expect": {
+        "refusal": "zip_unsupported_method"
+      }
+    },
+    {
+      "id": "zip-absolute",
+      "description": "An absolute zip entry name.",
+      "form": "zip",
+      "archive_b64": "UEsDBBQAAAAAAAAAIQCDFtyMAQAAAAEAAAAIAAAAU0tJTEwubWR4UEsDBBQAAAAAAAAAIQCDFtyMAQAAAAEAAAAGAAAAL2V0Yy94eFBLAQIUAxQAAAAAAAAAIQCDFtyMAQAAAAEAAAAIAAAAAAAAAAAAAACkgQAAAABTS0lMTC5tZFBLAQIUAxQAAAAAAAAAIQCDFtyMAQAAAAEAAAAGAAAAAAAAAAAAAACkgScAAAAvZXRjL3hQSwUGAAAAAAIAAgBqAAAATAAAAAAA",
+      "expect": {
+        "refusal": "unsafe_path"
+      }
+    },
+    {
+      "id": "zip-dotdot",
+      "description": "A zip entry escaping the root.",
+      "form": "zip",
+      "archive_b64": "UEsDBBQAAAAAAAAAIQCDFtyMAQAAAAEAAAAIAAAAU0tJTEwubWR4UEsDBBQAAAAAAAAAIQCDFtyMAQAAAAEAAAAEAAAALi4veHhQSwECFAMUAAAAAAAAACEAgxbcjAEAAAABAAAACAAAAAAAAAAAAAAApIEAAAAAU0tJTEwubWRQSwECFAMUAAAAAAAAACEAgxbcjAEAAAABAAAABAAAAAAAAAAAAAAApIEnAAAALi4veFBLBQYAAAAAAgACAGgAAABKAAAAAAA=",
+      "expect": {
+        "refusal": "unsafe_path"
+      }
+    },
+    {
+      "id": "zip-nul",
+      "description": "A NUL byte in a zip entry name (Python's zipfile silently truncates there).",
+      "form": "zip",
+      "archive_b64": "UEsDBBQAAAAAAAAAIQCDFtyMAQAAAAEAAAAIAAAAU0tJTEwubWR4UEsDBBQAAAAAAAAAIQCDFtyMAQAAAAEAAAAHAAAAYQBiLnR4dHhQSwECFAMUAAAAAAAAACEAgxbcjAEAAAABAAAACAAAAAAAAAAAAAAApIEAAAAAU0tJTEwubWRQSwECFAMUAAAAAAAAACEAgxbcjAEAAAABAAAABwAAAAAAAAAAAAAApIEnAAAAYQBiLnR4dFBLBQYAAAAAAgACAGsAAABNAAAAAAA=",
+      "expect": {
+        "refusal": "unsafe_path"
+      }
+    },
+    {
+      "id": "zip-name-mismatch",
+      "description": "The local header names a different file than the central directory.",
+      "form": "zip",
+      "archive_b64": "UEsDBBQAAAAAAAAAIQCDFtyMAQAAAAEAAAAIAAAAU0tJTEwubWR4UEsDBBQAAAAAAAAAIQCDFtyMAQAAAAEAAAAHAAAAYmJiYi5tZHhQSwECFAMUAAAAAAAAACEAgxbcjAEAAAABAAAACAAAAAAAAAAAAAAApIEAAAAAU0tJTEwubWRQSwECFAMUAAAAAAAAACEAgxbcjAEAAAABAAAABwAAAAAAAAAAAAAApIEnAAAAYWFhYS5tZFBLBQYAAAAAAgACAGsAAABNAAAAAAA=",
+      "expect": {
+        "refusal": "zip_name_mismatch"
+      }
+    },
+    {
+      "id": "zip-non-ascii-without-utf8-flag",
+      "description": "A non-ASCII name without the UTF-8 flag (readers disagree: CP437 or raw bytes).",
+      "form": "zip",
+      "archive_b64": "UEsDBBQAAAAAAAAAIQCDFtyMAQAAAAEAAAAIAAAAU0tJTEwubWR4UEsDBBQAAAAAAAAAIQCDFtyMAQAAAAEAAAAFAAAAw6kubWR4UEsBAhQDFAAAAAAAAAAhAIMW3IwBAAAAAQAAAAgAAAAAAAAAAAAAAKSBAAAAAFNLSUxMLm1kUEsBAhQDFAAAAAAAAAAhAIMW3IwBAAAAAQAAAAUAAAAAAAAAAAAAAKSBJwAAAMOpLm1kUEsFBgAAAAACAAIAaQAAAEsAAAAAAA==",
+      "expect": {
+        "refusal": "invalid_name_encoding"
+      }
+    },
+    {
+      "id": "zip-case-collision",
+      "description": "README.md and readme.md in a zip.",
+      "form": "zip",
+      "archive_b64": "UEsDBBQAAAAAAAAAIQCDFtyMAQAAAAEAAAAIAAAAU0tJTEwubWR4UEsDBBQAAAAAAAAAIQC379yDAQAAAAEAAAAJAAAAUkVBRE1FLm1kMVBLAwQUAAAAAAAAACEADb7VGgEAAAABAAAACQAAAHJlYWRtZS5tZDJQSwECFAMUAAAAAAAAACEAgxbcjAEAAAABAAAACAAAAAAAAAAAAAAApIEAAAAAU0tJTEwubWRQSwECFAMUAAAAAAAAACEAt+/cgwEAAAABAAAACQAAAAAAAAAAAAAApIEnAAAAUkVBRE1FLm1kUEsBAhQDFAAAAAAAAAAhAA2+1RoBAAAAAQAAAAkAAAAAAAAAAAAAAKSBTwAAAHJlYWRtZS5tZFBLBQYAAAAAAwADAKQAAAB3AAAAAAA=",
+      "expect": {
+        "refusal": "collision"
+      }
+    },
+    {
+      "id": "zip-not-zip",
+      "description": "A .zip that is not a zip archive.",
+      "form": "zip",
+      "archive_b64": "H4sgbm90IGEgemlw",
+      "expect": {
+        "refusal": "invalid_archive"
+      }
+    },
+    {
+      "id": "directory-symlink",
+      "description": "A symlink inside the directory.",
+      "form": "tree",
+      "tree": [
+        {
+          "path": "SKILL.md",
+          "type": "file",
+          "data_b64": "eA=="
+        },
+        {
+          "path": "link.md",
+          "type": "symlink",
+          "target": "SKILL.md"
+        }
+      ],
+      "expect": {
+        "refusal": "non_regular"
+      }
+    },
+    {
+      "id": "directory-symlink-dir",
+      "description": "A symlink to a directory.",
+      "form": "tree",
+      "tree": [
+        {
+          "path": "SKILL.md",
+          "type": "file",
+          "data_b64": "eA=="
+        },
+        {
+          "path": "sub",
+          "type": "dir"
+        },
+        {
+          "path": "alias",
+          "type": "symlink",
+          "target": "sub"
+        }
+      ],
+      "expect": {
+        "refusal": "non_regular"
+      }
+    },
+    {
+      "id": "directory-case-collision",
+      "description": "README.md and readme.md side by side (only creatable on a case-sensitive file system).",
+      "form": "tree",
+      "tree": [
+        {
+          "path": "SKILL.md",
+          "type": "file",
+          "data_b64": "eA=="
+        },
+        {
+          "path": "README.md",
+          "type": "file",
+          "data_b64": "MQ=="
+        },
+        {
+          "path": "readme.md",
+          "type": "file",
+          "data_b64": "Mg=="
+        }
+      ],
+      "requires": [
+        "case_sensitive_fs"
+      ],
+      "expect": {
+        "refusal": "collision"
+      }
+    },
+    {
+      "id": "directory-nfc-nfd-collision",
+      "description": "NFC and NFD spellings side by side (only creatable on a normalization-preserving file system).",
+      "form": "tree",
+      "tree": [
+        {
+          "path": "SKILL.md",
+          "type": "file",
+          "data_b64": "eA=="
+        },
+        {
+          "path": "caf\u00e9.md",
+          "type": "file",
+          "data_b64": "MQ=="
+        },
+        {
+          "path": "cafe\u0301.md",
+          "type": "file",
+          "data_b64": "Mg=="
+        }
+      ],
+      "requires": [
+        "normalization_preserving_fs"
+      ],
+      "expect": {
+        "refusal": "collision"
+      }
+    },
+    {
+      "id": "directory-backslash",
+      "description": "A file name containing a backslash (only creatable on POSIX file systems).",
+      "form": "tree",
+      "tree": [
+        {
+          "path": "SKILL.md",
+          "type": "file",
+          "data_b64": "eA=="
+        },
+        {
+          "path": "a\\b.txt",
+          "type": "file",
+          "data_b64": "MQ=="
+        }
+      ],
+      "requires": [
+        "posix_fs"
+      ],
+      "expect": {
+        "refusal": "unsafe_path"
+      }
+    }
+  ]
+}

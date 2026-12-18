@@ -199,7 +199,8 @@ skpm snapshot list
 skpm snapshot delete <name>
 
 # Authoring loop
-skpm run <script>               # run a script from skill.yaml
+skpm run <script>               # run a script from skill.yaml (authoring only; refused in production / on installed skills)
+skpm exec <skill> -- <cmd>      # hand an installed, admitted skill to skrun exec --production
 skpm watch <script>             # re-run on file change
 skpm validate [path]
 skpm lint [path]
@@ -332,6 +333,9 @@ skpm install --target ./sandbox
 - Verifies SHA256 before writing anything to disk
 - Uses a local cache (`~/.cache/skpm/`) — re-runs are instant
 - Atomic installs: staging directory → rename, never partial state
+- Verifies the **tree digest** of every installed directory (skillspec `docs/tree-digest.md`) against the signed skgate decision, the signed
+  evidence and the lockfile `tree_digest`; any mismatch, symlink or unsafe member rolls the install back. Records verified tree digests in
+  the lockfile (version 2). The install marker lives outside the tree in `.skpm/installed/<name>.json`. See [docs/TREE_DIGEST.md](docs/TREE_DIGEST.md).
 - `--dry-run` prints what would be installed without writing files
 - `--frozen-lockfile` fails if `agent-skills.yaml` and `agent-skills.lock` differ
 - `--check` does not write files and fails if installation is incomplete
@@ -1090,6 +1094,11 @@ scripts:
 ```
 
 Shell completion works for script names. `SKPM_SKILL_DIR` and `SKPM_SCRIPT` are set in the script's environment.
+
+`skpm run` is an authoring tool (unsandboxed shell). It is refused in a production environment (`--environment`/`SKPM_ENVIRONMENT`) and on
+installed or admitted skill directories. Admitted skills run only through skrun: `skpm exec <skill> --authorization <file> --run-id <id> -- <cmd>`
+hands the installed tree and package to `skrun exec --production` after re-verifying the decision and the tree digest
+([docs/TREE_DIGEST.md](docs/TREE_DIGEST.md)).
 
 ---
 
