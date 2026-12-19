@@ -174,6 +174,16 @@ func (ins *Installer) Install(ctx context.Context, lf *lockfile.LockFile, opts O
 	return result, nil
 }
 
+// ErrIntegrity marks an install refused by verification (archive pin, tree validation, tree digest binding), as opposed to an infrastructure
+// failure. The CLI reports it with its cause (exit 5); it must never be shown as an opaque internal error.
+var ErrIntegrity = errors.New("integrity verification failed")
+
+type integrityError struct{ err error }
+
+func (e integrityError) Error() string   { return e.err.Error() }
+func (e integrityError) Unwrap() []error { return []error{e.err, ErrIntegrity} }
+func integrity(err error) error          { return integrityError{err} }
+
 // swap records one directory this install replaced: dest now holds the new tree, backup (if any) the previous content.
 type swap struct {
 	dest   string
@@ -251,7 +261,7 @@ func expectedTreeDigests(sl lockfile.SkillLock, adm *admission.Admitted) (map[st
 func compareTree(name, where, got string, exp map[string]string) error {
 	for src, d := range exp {
 		if d != got {
-			return fmt.Errorf("skill %s: tree digest mismatch: %s is %s, the %s is %s", name, where, got, src, d)
+			return integrity(fmt.Errorf("skill %s: tree digest mismatch: %s is %s, the %s is %s", name, where, got, src, d))
 		}
 	}
 	return nil
@@ -277,7 +287,7 @@ func (ins *Installer) installOne(ctx context.Context, sl lockfile.SkillLock, opt
 	}
 	sum := sha256.Sum256(data)
 	if got := hex.EncodeToString(sum[:]); got != sl.SHA256 {
-		return nil, nil, fmt.Errorf("skill %s: SHA256 mismatch: expected %s, got %s", sl.Name, sl.SHA256, got)
+		return nil, nil, integrity(fmt.Errorf("skill %s: SHA256 mismatch: expected %s, got %s", sl.Name, sl.SHA256, got))
 	}
 	form, err := ArchiveForm(sl, data)
 	if err != nil {
@@ -285,14 +295,14 @@ func (ins *Installer) installOne(ctx context.Context, sl lockfile.SkillLock, opt
 	}
 	tree, err := treedigest.ReadArchive(form, data, opts.Limits)
 	if err != nil {
-		return nil, nil, fmt.Errorf("skill %s: package refused: %w", sl.Name, err)
+		return nil, nil, integrity(fmt.Errorf("skill %s: package refused: %w", sl.Name, err))
 	}
 	exp, err := expectedTreeDigests(sl, adm)
 	if err != nil {
 		return nil, nil, fmt.Errorf("skill %s: %w", sl.Name, err)
 	}
 	if len(exp) == 0 && admission.IsProduction(adm.Environment) {
-		return nil, nil, fmt.Errorf("skill %s: no verified tree digest (neither the decision, the evidence nor the lockfile binds one); refused in production", sl.Name)
+		return nil, nil, integrity(fmt.Errorf("skill %s: no verified tree digest (neither the decision, the evidence nor the lockfile binds one); refused in production", sl.Name))
 	}
 	// Refuse before anything is written when the archive is not what was admitted.
 	if err := compareTree(sl.Name, "the package tree", tree.Digest, exp); err != nil {
@@ -317,10 +327,10 @@ func (ins *Installer) installOne(ctx context.Context, sl lockfile.SkillLock, opt
 		}
 		got, err := treedigest.DigestDirectory(absTarget, opts.Limits)
 		if err != nil {
-			return done, nil, fmt.Errorf("skill %s: installed tree %s refused: %w", sl.Name, dest, err)
+			return done, nil, integrity(fmt.Errorf("skill %s: installed tree %s refused: %w", sl.Name, dest, err))
 		}
 		if got != tree.Digest {
-			return done, nil, fmt.Errorf("skill %s: tree digest mismatch: installed %s is %s, the package tree is %s", sl.Name, dest, got, tree.Digest)
+			return done, nil, integrity(fmt.Errorf("skill %s: tree digest mismatch: installed %s is %s, the package tree is %s", sl.Name, dest, got, tree.Digest))
 		}
 		if err := compareTree(sl.Name, "installed "+dest, got, exp); err != nil {
 			return done, nil, err

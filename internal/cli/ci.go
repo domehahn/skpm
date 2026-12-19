@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -121,6 +122,9 @@ This mirrors the behavior of 'npm ci' / 'cargo fetch --locked'.`,
 			if err != nil {
 				if strings.Contains(err.Error(), "admission") {
 					return &AdmissionError{Message: err.Error()}
+				}
+				if errors.Is(err, installer.ErrIntegrity) {
+					return &IntegrityError{Message: fmt.Sprintf("integrity failure during install: %v", err)}
 				}
 				return &InternalError{Message: "install failed", Cause: err}
 			}

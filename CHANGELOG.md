@@ -15,6 +15,9 @@
   `GET .../versions/{version}/evidence` (new endpoint key `evidence_index`), fetched by digest and checked against that digest.
   The Verified Evaluation has no registry transport in the skillspec registry API yet (open: skillspec + SkillForge).
 - `registry.ErrUnsupported` is wrapped by every `Unsupported` error.
+- **Verification refusals are reported with their cause.** A tree-digest mismatch, a refused package tree or a missing verified tree digest
+  was printed as `Error: install failed` (exit 2, cause hidden, as an internal error). The installer now marks verification failures with
+  `installer.ErrIntegrity`; `install` and `ci` report them as integrity failures with the cause (exit 5).
 
 
 ### Security (WP5: tree-digest correctness and execution boundary)

@@ -7,8 +7,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/domehahn/skpm/v2/internal/admission"
@@ -73,6 +75,9 @@ func TestOneByteTamperAfterExtractRollsBack(t *testing.T) {
 		if err == nil {
 			t.Fatal("tampered install succeeded")
 		}
+		if !errors.Is(err, ErrIntegrity) {
+			t.Fatalf("a verification failure must be reported as ErrIntegrity (with its cause), got %v", err)
+		}
 		if previous {
 			b, rerr := os.ReadFile(filepath.Join(dest, "SKILL.md"))
 			if rerr != nil || string(b) != "old" {
@@ -91,5 +96,27 @@ func TestOneByteTamperAfterExtractRollsBack(t *testing.T) {
 		if len(left) != 0 {
 			t.Fatalf("staging/backup left behind: %v", left)
 		}
+	}
+}
+
+// A wrong lockfile tree_digest is a verification refusal (ErrIntegrity), not an opaque internal error, and nothing is installed.
+func TestLockfileTreeDigestMismatchIsAnIntegrityError(t *testing.T) {
+	files := map[string]string{"SKILL.md": "# skill\n", "data.txt": "payload"}
+	pkg := tgz(t, files)
+	sum := sha256.Sum256(pkg)
+	pkgPath := filepath.Join(t.TempDir(), "demo.tgz")
+	if err := os.WriteFile(pkgPath, pkg, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	work := t.TempDir()
+	lf := lockfile.New()
+	lf.Upsert(lockfile.SkillLock{Name: "demo", Version: "1.0.0", Source: "local", DownloadURL: pkgPath, PackageType: "tgz",
+		SHA256: hex.EncodeToString(sum[:]), TreeDigest: "sha256:" + strings.Repeat("0", 64), InstalledTo: []string{"skills/demo"}})
+	_, err := New(cache.New(t.TempDir())).Install(context.Background(), lf, Options{WorkDir: work, Admission: fixedTree{}})
+	if err == nil || !errors.Is(err, ErrIntegrity) || !strings.Contains(err.Error(), "tree digest mismatch") {
+		t.Fatalf("want an ErrIntegrity tree digest mismatch, got %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(work, "skills", "demo")); !os.IsNotExist(err) {
+		t.Fatal("installed although the tree digest is not the pinned one")
 	}
 }
