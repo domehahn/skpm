@@ -85,8 +85,10 @@ func TestToolchainGoldenPath(t *testing.T) {
 	require.NoError(t, attestation.BindSubject(predicate, digest))
 	_, err = attestation.Verify(predicate, map[string]string{public.KeyID: public.PublicKey})
 	require.NoError(t, err)
-	base, cleanup := startSkillForge(t, findSkillForgeRepo(t))
-	defer cleanup()
+	// NOTE: this golden path still publishes anonymously and installs without admission; against SkillForge's server-verified trust contract
+	// (authentication mandatory, only verified versions resolve) and skpm's mandatory admission it needs the same migration as
+	// TestSkillForgeE2EPublishResolveDownload. The server below runs with real authentication.
+	base := startSkillForge(t, findSkillForgeRepo(t)).url
 	configDir := filepath.Join(work, "config", "skpm")
 	require.NoError(t, os.MkdirAll(configDir, 0755))
 	config := "default_registry: test\ncache_dir: " + filepath.Join(work, "cache") + "\nregistries:\n  test:\n    type: skillforge\n    namespace: default\n    url: " + base + "\ntrusted_signers:\n  " + public.KeyID + ": " + public.PublicKey + "\n"
