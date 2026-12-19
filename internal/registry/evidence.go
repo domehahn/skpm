@@ -118,3 +118,50 @@ func (r *GenericHTTPRegistry) FetchEvidence(ctx context.Context, ref SkillVersio
 	}
 	return body, nil
 }
+
+// EvidenceIndexRegistry is the optional capability of a registry that lists a version's current evidence references by kind
+// (skillspec registry API listVersionEvidence: {"current": {"scan": {"digest": ...}, "provenance": {"digest": ...}}}).
+type EvidenceIndexRegistry interface {
+	// ListEvidence returns kind -> digest ("sha256:<hex>") of the current references.
+	ListEvidence(ctx context.Context, ref SkillVersionRef) (map[string]string, error)
+}
+
+// ListEvidence implements EvidenceIndexRegistry. Every HTTP answer other than 200 is an error (final); a missing endpoint is Unsupported.
+func (r *GenericHTTPRegistry) ListEvidence(ctx context.Context, ref SkillVersionRef) (map[string]string, error) {
+	endpoint := r.endpoints["evidence_index"]
+	if endpoint == "" {
+		return nil, Unsupported(r.name, "evidence index", "configure endpoints.evidence_index")
+	}
+	httpReq, err := r.newRequest(ctx, http.MethodGet, r.endpointURL(endpoint, r.values(SkillRef{Namespace: ref.Namespace, Name: ref.Name}, ref.Version, "")), nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := r.client.Do(httpReq)
+	if err != nil {
+		return nil, r.transportError("evidence index", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("%s evidence index: HTTP %d: %s", r.name, resp.StatusCode, readErrorBody(resp))
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxEvidenceBytes))
+	if err != nil {
+		return nil, r.transportError("evidence index", err)
+	}
+	var out struct {
+		Current map[string]struct {
+			Digest string `json:"digest"`
+		} `json:"current"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		return nil, fmt.Errorf("%s evidence index decode: %w", r.name, err)
+	}
+	refs := make(map[string]string, len(out.Current))
+	for kind, ref := range out.Current {
+		if !strings.HasPrefix(ref.Digest, "sha256:") || len(ref.Digest) != len("sha256:")+64 {
+			return nil, fmt.Errorf("%s evidence index: malformed digest for %q", r.name, kind)
+		}
+		refs[kind] = ref.Digest
+	}
+	return refs, nil
+}

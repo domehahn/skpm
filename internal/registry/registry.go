@@ -3,6 +3,7 @@ package registry
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -191,9 +192,12 @@ func ParseSkillRef(raw, defaultNamespace string) SkillRef {
 	return SkillRef{Namespace: defaultNamespace, Name: raw}
 }
 
+// ErrUnsupported marks an operation the registry (or its configuration) does not offer. Every Unsupported error wraps it.
+var ErrUnsupported = errors.New("operation not supported by the registry")
+
 func Unsupported(registryName, operation, hint string) error {
 	if hint != "" {
-		return fmt.Errorf("registry %q does not support %s; %s", registryName, operation, hint)
+		return fmt.Errorf("registry %q does not support %s; %s: %w", registryName, operation, hint, ErrUnsupported)
 	}
-	return fmt.Errorf("registry %q does not support %s", registryName, operation)
+	return fmt.Errorf("registry %q does not support %s: %w", registryName, operation, ErrUnsupported)
 }

@@ -73,11 +73,11 @@ func (g *Gate) Admit(ctx context.Context, s Subject) (*Admitted, error) {
 }
 
 func (g *Gate) admitOnline(ctx context.Context, s Subject) (*Admitted, error) {
-	ev, err := g.Evidence.Evidence(ctx, s)
+	ev, sup, err := bundleOf(ctx, g.Evidence, s)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", s, err)
 	}
-	v, err := g.Client.Evaluate(ctx, s, g.Environment, ev)
+	v, err := g.Client.EvaluateWith(ctx, s, g.Environment, ev, sup)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", s, err)
 	}

@@ -124,7 +124,7 @@ versions from the registry, generates a new agent-skills.lock, and installs.`,
 				if errors.As(err, &refused) || strings.Contains(err.Error(), "admission") {
 					return &AdmissionError{Message: err.Error()}
 				}
-				if strings.Contains(err.Error(), "SHA256 mismatch") {
+				if errors.Is(err, installer.ErrIntegrity) || strings.Contains(err.Error(), "SHA256 mismatch") {
 					return &IntegrityError{Message: fmt.Sprintf("integrity failure during install: %v", err)}
 				}
 				return &InternalError{Message: "install failed", Cause: err}

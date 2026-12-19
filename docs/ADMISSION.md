@@ -14,10 +14,14 @@ skpm refuses to materialize a skill that skgate has not admitted. Admission is *
       `application/vnd.skil.security-evidence.v1+json`, a signature verifies against a key in `SKPM_EVIDENCE_TRUSTED_KEYS_FILE` (the registry is a transport,
       not a root of trust), the signed subject digest is the lockfile pin, `expires_at` is present and in the future;
    4. the **unchanged bytes** are forwarded to skgate, which repeats the authoritative verification with its own trust roots.
+   5. the signed provenance of the same version (`current.provenance` of `GET .../versions/{version}/evidence`) is fetched by digest the same
+      way (`sha256(body) == digest`, DSSE of payload type `application/vnd.in-toto+json`) and forwarded as `evidence.dsse_envelope`; skgate
+      verifies it against its builder keys (the policy's signature and provenance requirement). A registry without that index forwards none,
+      and a policy that requires provenance then denies.
    Every HTTP answer of the registry (401, 403, 404, 409, 410, 5xx) is final. Only a registry without the evidence capability yields "no evidence",
    and only a transport failure may fall under the offline policy below. `SKPM_EVIDENCE_DIR` is **not** a production path: see "Evidence directory".
 3. `POST {SKPM_ADMISSION_URL}/api/v1/evaluate` with
-   `{"subject":{"name","version","digest":"sha256:<hex>"},"environment":"<env>","evidence":{"subject_digest":"sha256:<hex>","security_evidence":<envelope>}}`
+   `{"subject":{"name","version","digest":"sha256:<hex>"},"environment":"<env>","evidence":{"subject_digest":"sha256:<hex>","security_evidence":<envelope>[,"dsse_envelope":<provenance>][,"verified_evaluation":<skeval Verified Evaluation>]}}`
    and `Authorization: Bearer <token>`. skpm does not claim any assurance fact itself; skgate derives them from the signed evidence.
 4. The answer is decoded strictly (unknown or duplicate members, trailing data: refuse). The additive members of newer skgate versions
    (`tenant`, `evaluation_check`, `evaluation_record_digest`, `approval_digests`, `approver_key_ids`, `evidence_key_id`,
@@ -72,7 +76,8 @@ revocation deletes it. The record file is not trusted: only the signed envelope 
 
 ## Evidence directory
 
-`SKPM_EVIDENCE_DIR` (files `<sha256-hex>.json`) used to be the only way to feed evidence. It is now an explicit test/offline option: it needs
+`SKPM_EVIDENCE_DIR` (files `<sha256-hex>.json`, optionally `<sha256-hex>.provenance.json` and `<sha256-hex>.verified-evaluation.json`, forwarded as
+`evidence.dsse_envelope` / `evidence.verified_evaluation`) used to be the only way to feed evidence. It is now an explicit test/offline option: it needs
 `SKPM_ALLOW_EVIDENCE_DIR=1`, prints a warning, is consulted only when the registry cannot serve evidence at all (never to override a registry answer),
 and is **refused** (`AdmissionError`, before any network call) when the environment is `production`/`prod` (flag, `SKPM_ENVIRONMENT` or `ci --production`).
 
