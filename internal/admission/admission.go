@@ -230,6 +230,10 @@ type wireSubject struct {
 type wireEvidence struct {
 	SubjectDigest    string          `json:"subject_digest"`
 	SecurityEvidence json.RawMessage `json:"security_evidence"`
+	// Provenance is the signed in-toto provenance (skgate evidence.dsse_envelope): the policy's signature and provenance requirement.
+	Provenance json.RawMessage `json:"dsse_envelope,omitempty"`
+	// VerifiedEvaluation is skeval's Verified Evaluation (skgate evidence.verified_evaluation): assurance.require_evaluation.
+	VerifiedEvaluation json.RawMessage `json:"verified_evaluation,omitempty"`
 }
 
 type wireRequest struct {
@@ -306,6 +310,11 @@ type Verified struct {
 // Evaluate posts the subject and its signed evidence to skgate and returns the verified decision. evidence is the signed DSSE security
 // evidence envelope exactly as delivered with the package; it is forwarded unchanged.
 func (c *Client) Evaluate(ctx context.Context, s Subject, environment string, evidence json.RawMessage) (*Verified, error) {
+	return c.EvaluateWith(ctx, s, environment, evidence, Supporting{})
+}
+
+// EvaluateWith is Evaluate with the supporting attestations of the same package (provenance, Verified Evaluation), forwarded unchanged.
+func (c *Client) EvaluateWith(ctx context.Context, s Subject, environment string, evidence json.RawMessage, sup Supporting) (*Verified, error) {
 	if environment == "" {
 		return nil, errors.New("admission environment is empty")
 	}
@@ -315,7 +324,7 @@ func (c *Client) Evaluate(ctx context.Context, s Subject, environment string, ev
 	body, err := json.Marshal(wireRequest{
 		Subject:     wireSubject{Name: s.Name, Version: s.Version, Digest: s.FullDigest()},
 		Environment: environment,
-		Evidence:    wireEvidence{SubjectDigest: s.FullDigest(), SecurityEvidence: evidence},
+		Evidence:    wireEvidence{SubjectDigest: s.FullDigest(), SecurityEvidence: evidence, Provenance: sup.Provenance, VerifiedEvaluation: sup.VerifiedEvaluation},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("marshal admission request: %w", err)

@@ -70,9 +70,11 @@ func NewSkillForgeRegistry(name string, rc config.RegistryConfig) *GenericHTTPRe
 		// this maps to — see SkillForge's
 		// /artifacts/{kind}/{namespace}/{name}/versions/{version}/attestations.
 		// Digest-bound retrieval of the signed evidence envelope (SkillForge evidence contract); needs the consumer role.
-		"evidence":     "/api/v1/skills/{namespace}/{name}/versions/{version}/evidence/{digest}",
-		"attest":       "/api/v1/artifacts/skill/{namespace}/{name}/versions/{version}/attestations",
-		"attestations": "/api/v1/artifacts/skill/{namespace}/{name}/versions/{version}/attestations",
+		"evidence": "/api/v1/skills/{namespace}/{name}/versions/{version}/evidence/{digest}",
+		// Index of a version's current evidence references (current.scan, current.provenance); same consumer role.
+		"evidence_index": "/api/v1/skills/{namespace}/{name}/versions/{version}/evidence",
+		"attest":         "/api/v1/artifacts/skill/{namespace}/{name}/versions/{version}/attestations",
+		"attestations":   "/api/v1/artifacts/skill/{namespace}/{name}/versions/{version}/attestations",
 	}
 	for k, v := range defaults {
 		if rc.Endpoints[k] == "" {

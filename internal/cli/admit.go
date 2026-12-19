@@ -107,6 +107,53 @@ func (f forgeEvidence) Evidence(ctx context.Context, s admission.Subject) (json.
 	return json.RawMessage(body), nil
 }
 
+// Bundle implements admission.BundleProvider: the evidence as Evidence delivers it, plus the signed provenance the same registry holds for the
+// same version (current.provenance of the evidence index), fetched by digest and checked against that digest. A registry without an evidence
+// index forwards no provenance; skgate then refuses under a policy that requires one (fail closed). The Verified Evaluation has no registry
+// transport in the skillspec registry API yet and is not delivered by this source.
+func (f forgeEvidence) Bundle(ctx context.Context, s admission.Subject) (json.RawMessage, admission.Supporting, error) {
+	ev, err := f.Evidence(ctx, s)
+	if err != nil {
+		return nil, admission.Supporting{}, err
+	}
+	src := s.Source
+	if src == "" {
+		src = f.cfg.DefaultRegistry
+	}
+	reg, err := registry.New(src, f.cfg)
+	if err != nil {
+		return nil, admission.Supporting{}, fmt.Errorf("registry for evidence: %w", err)
+	}
+	idx, ok := reg.(registry.EvidenceIndexRegistry)
+	er, ok2 := reg.(registry.EvidenceRegistry)
+	if !ok || !ok2 {
+		return ev, admission.Supporting{}, nil
+	}
+	vref := registry.SkillVersionRef{Namespace: s.Namespace, Name: s.Name, Version: s.Version}
+	refs, err := idx.ListEvidence(ctx, vref)
+	if err != nil {
+		if errors.Is(err, registry.ErrUnsupported) {
+			return ev, admission.Supporting{}, nil
+		}
+		return nil, admission.Supporting{}, wrapForgeErr(err)
+	}
+	var sup admission.Supporting
+	if d := refs["provenance"]; d != "" {
+		body, err := er.FetchEvidence(ctx, vref, d)
+		if err != nil {
+			return nil, admission.Supporting{}, wrapForgeErr(err)
+		}
+		if err := admission.VerifyDigest(body, d); err != nil {
+			return nil, admission.Supporting{}, fmt.Errorf("provenance delivered for %s is refused: %w", s, err)
+		}
+		if err := admission.ValidateSupportingEnvelope(body, admission.ProvenancePayloadType); err != nil {
+			return nil, admission.Supporting{}, fmt.Errorf("provenance delivered for %s is refused: %w", s, err)
+		}
+		sup.Provenance = json.RawMessage(body)
+	}
+	return ev, sup, nil
+}
+
 func wrapForgeErr(err error) error {
 	if errors.Is(err, registry.ErrTransport) {
 		return fmt.Errorf("%w: %v", admission.ErrUnavailable, err)

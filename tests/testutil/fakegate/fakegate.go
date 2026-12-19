@@ -143,8 +143,10 @@ func (g *Gate) evaluate(w http.ResponseWriter, r *http.Request) {
 		} `json:"subject"`
 		Environment string `json:"environment"`
 		Evidence    struct {
-			SubjectDigest    string          `json:"subject_digest"`
-			SecurityEvidence json.RawMessage `json:"security_evidence"`
+			SubjectDigest      string          `json:"subject_digest"`
+			SecurityEvidence   json.RawMessage `json:"security_evidence"`
+			DSSEEnvelope       json.RawMessage `json:"dsse_envelope,omitempty"`
+			VerifiedEvaluation json.RawMessage `json:"verified_evaluation,omitempty"`
 		} `json:"evidence"`
 	}
 	dec := json.NewDecoder(strings.NewReader(string(body)))

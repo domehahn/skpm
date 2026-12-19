@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Fixed (ADP-E06: production admission was unreachable)
+
+- **Supporting attestations are forwarded to skgate.** skpm sent only the security evidence, so a skgate policy with
+  `signatures.required`, `provenance.required` or `assurance.require_evaluation` (every production policy; `--production` enforces the last)
+  answered `DENY SKGATE-SIGNATURE-UNVERIFIED / SKGATE-PROVENANCE-UNVERIFIED` for every package. The evaluate request now carries
+  `evidence.dsse_envelope` (the signed in-toto provenance) and `evidence.verified_evaluation` (skeval's Verified Evaluation) when the evidence
+  source delivers them, byte for byte; skgate verifies them. Nothing can be admitted that was not before: a policy that requires them still
+  denies when they are missing.
+- Sources: the evidence directory reads `<sha256>.provenance.json` and `<sha256>.verified-evaluation.json` next to `<sha256>.json`
+  (a present but malformed file refuses before the gate is asked); a SkillForge registry delivers `current.provenance` of
+  `GET .../versions/{version}/evidence` (new endpoint key `evidence_index`), fetched by digest and checked against that digest.
+  The Verified Evaluation has no registry transport in the skillspec registry API yet (open: skillspec + SkillForge).
+- `registry.ErrUnsupported` is wrapped by every `Unsupported` error.
+
+
 ### Security (WP5: tree-digest correctness and execution boundary)
 
 - **Tree digest per skillspec `docs/tree-digest.md`** (`internal/treedigest`). Replaces `installer.computeArtifactDigest`, which used an
