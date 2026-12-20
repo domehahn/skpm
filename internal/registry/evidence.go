@@ -41,6 +41,27 @@ type EvidenceRegistry interface {
 	FetchEvidence(ctx context.Context, ref SkillVersionRef, digest string) ([]byte, error)
 }
 
+// ErrNotEligible marks a registry refusal to resolve a version because the registry's trust policy does not admit it (SkillForge
+// 409 VERSION_NOT_ELIGIBLE: no verified signature, no passed and unexpired scan evidence, or no accepted evidence reference). The registry
+// never substitutes another version; the refusal is final.
+var ErrNotEligible = errors.New("version is not eligible under the registry's verified-evidence policy")
+
+// ErrWithdrawn marks a version the registry withdrew (SkillForge 410 VERSION_WITHDRAWN: yanked, signer revoked, scan failed or rejected).
+var ErrWithdrawn = errors.New("version was withdrawn by the registry")
+
+// resolveStatusError turns a non-200 resolve answer into an error that keeps the registry's reason and, for trust refusals, wraps
+// ErrNotEligible or ErrWithdrawn so callers can report them as verification failures rather than as user errors.
+func resolveStatusError(name string, resp *http.Response) error {
+	body := readErrorBody(resp)
+	switch {
+	case resp.StatusCode == http.StatusConflict && strings.Contains(body, "VERSION_NOT_ELIGIBLE"):
+		return fmt.Errorf("%s resolve: HTTP %d: %s: %w", name, resp.StatusCode, body, ErrNotEligible)
+	case resp.StatusCode == http.StatusGone && strings.Contains(body, "VERSION_WITHDRAWN"):
+		return fmt.Errorf("%s resolve: HTTP %d: %s: %w", name, resp.StatusCode, body, ErrWithdrawn)
+	}
+	return fmt.Errorf("%s resolve: HTTP %d: %s", name, resp.StatusCode, body)
+}
+
 func (r *GenericHTTPRegistry) transportError(op string, err error) error {
 	var ue *url.Error
 	if errors.As(err, &ue) {
@@ -65,7 +86,7 @@ func (r *GenericHTTPRegistry) ResolveVerified(ctx context.Context, ref SkillRef,
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s resolve: HTTP %d: %s", r.name, resp.StatusCode, readErrorBody(resp))
+		return nil, resolveStatusError(r.name, resp)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxEvidenceBytes))
 	if err != nil {

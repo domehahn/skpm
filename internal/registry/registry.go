@@ -94,6 +94,9 @@ type PublishRequest struct {
 	// release/tag from: "prefixed" (<name>/v<ver>, the default) or "plain"
 	// (v<ver>). Only consulted by tag-based backends (github, gitlab).
 	TagFormat string `json:"tag_format,omitempty"`
+	// Provenance is an optional signed provenance DSSE envelope (in-toto statement, as `skil provenance create` writes it) for the artifact.
+	// Registries that verify provenance at publish (skillforge) forward it byte for byte; others refuse a publish that carries one.
+	Provenance []byte `json:"-"`
 }
 
 type PublishResult struct {

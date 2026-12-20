@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -92,6 +93,10 @@ For skills without a release tag, use --ref to download from a branch or commit:
 				Constraint: version,
 			})
 			if err != nil {
+				// A trust refusal by the registry (not eligible / withdrawn) is a verification failure of the package, not a user error.
+				if errors.Is(err, registry.ErrNotEligible) || errors.Is(err, registry.ErrWithdrawn) {
+					return &IntegrityError{Message: fmt.Sprintf("refused %s@%s: %v", name, version, err)}
+				}
 				return &UserError{Message: fmt.Sprintf("resolve %s@%s: %v", name, version, err)}
 			}
 

@@ -3,6 +3,7 @@ package registry
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -34,6 +35,8 @@ type GenericHTTPRegistry struct {
 	endpoints  map[string]string
 	staticCaps map[string]bool
 	client     *http.Client
+	// provenanceHeader carries a signed provenance DSSE envelope (base64) on publish; empty: the registry accepts none.
+	provenanceHeader string
 }
 
 func NewGenericHTTPRegistry(name string, rc config.RegistryConfig) *GenericHTTPRegistry {
@@ -82,7 +85,11 @@ func NewSkillForgeRegistry(name string, rc config.RegistryConfig) *GenericHTTPRe
 		}
 	}
 	rc.Type = "skillforge"
-	return NewGenericHTTPRegistry(name, rc)
+	r := NewGenericHTTPRegistry(name, rc)
+	// SkillForge verifies the envelope against the namespace's registered provenance keys and the digest it computed itself; only then is the
+	// version stored with signature_status=verified (docs/TRUST_MODEL.md).
+	r.provenanceHeader = "X-SkillForge-Provenance"
+	return r
 }
 
 func (r *GenericHTTPRegistry) Type() string { return r.regType }
@@ -143,7 +150,7 @@ func (r *GenericHTTPRegistry) Resolve(ctx context.Context, req ResolveRequest) (
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s resolve: HTTP %d: %s", r.name, resp.StatusCode, readErrorBody(resp))
+		return nil, resolveStatusError(r.name, resp)
 	}
 	var artifact ResolvedArtifact
 	if err := json.NewDecoder(resp.Body).Decode(&artifact); err != nil {
@@ -271,6 +278,13 @@ func (r *GenericHTTPRegistry) Publish(ctx context.Context, req PublishRequest) (
 	}
 	httpReq.Header.Set("Content-Type", contentTypeForPackage(req.PackageType))
 	httpReq.Header.Set("X-SKPM-SHA256", req.SHA256)
+	if len(req.Provenance) > 0 {
+		// Never drop signed provenance silently: a registry that cannot carry it would store the version unsigned.
+		if r.provenanceHeader == "" {
+			return nil, Unsupported(r.name, "signed provenance on publish", "use a skillforge registry")
+		}
+		httpReq.Header.Set(r.provenanceHeader, base64.StdEncoding.EncodeToString(req.Provenance))
+	}
 	resp, err := r.client.Do(httpReq)
 	if err != nil {
 		return nil, fmt.Errorf("%s publish: %w", r.name, err)

@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Changed (SkillForge server-verified trust contract)
+
+- **Signed provenance on publish.** `registry.PublishRequest.Provenance` carries a DSSE in-toto provenance envelope; the SkillForge client sends
+  it byte for byte (base64) in `X-SkillForge-Provenance`, so the server can store the version as `signature_status=verified`. A registry
+  type that cannot carry provenance refuses such a publish (`ErrUnsupported`) instead of silently storing the version unsigned.
+- **Registry trust refusals are typed and exit 5.** A resolve answered with `409 VERSION_NOT_ELIGIBLE` or `410 VERSION_WITHDRAWN` wraps
+  `registry.ErrNotEligible` / `registry.ErrWithdrawn`; `skpm add` reports them as integrity failures (exit 5) before anything is downloaded,
+  not as a user error (exit 1).
+- `TestSkillForgeE2E` (tag `e2e`) runs against SkillForge with real authentication: bootstrap administrator, separate publisher/maintainer/
+  promoter/consumer identities, administrator-registered provenance and evidence keys, verified provenance, signed evidence bound to the
+  stored tree, policy resolution, digest-bound evidence retrieval and local verification, promotion by the promoter only, and refusals
+  (anonymous/role-less publish, rogue or mismatched provenance, unsigned version, tampered download). It no longer needs the loopback
+  development switch and overrides it if the environment exports it.
+
 ### Fixed (ADP-E06: production admission was unreachable)
 
 - **Supporting attestations are forwarded to skgate.** skpm sent only the security evidence, so a skgate policy with
