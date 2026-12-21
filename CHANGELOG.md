@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Changed (version contract: pre-releases only in authorized non-production environments)
+
+- `skpm install` and `skpm add` refuse a SemVer pre-release unless the admission was for an environment listed in
+  `SKPM_PRERELEASE_ENVIRONMENTS` (comma separated, non-production only; naming production is an error). A gate that signed
+  `production=true`, or a production-named environment, never takes a pre-release. This also covers the development bypass; skgate enforces
+  the same rule with `assurance.prerelease_environments`.
+
 ### Changed (SkillForge server-verified trust contract)
 
 - **Signed provenance on publish.** `registry.PublishRequest.Provenance` carries a DSSE in-toto provenance envelope; the SkillForge client sends
