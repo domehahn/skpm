@@ -118,6 +118,9 @@ For skills without a release tag, use --ref to download from a branch or commit:
 			if err != nil {
 				return &AdmissionError{Message: fmt.Sprintf("admission failed, nothing was installed: %v", err)}
 			}
+			if err := admission.CheckPrerelease(artifact.Version, adm); err != nil {
+				return &AdmissionError{Message: fmt.Sprintf("admission failed, nothing was installed: %v", err)}
+			}
 
 			compatibleWith, err := readCompatibleWith(zipPath)
 			if err != nil {

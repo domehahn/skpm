@@ -128,6 +128,9 @@ func (ins *Installer) Install(ctx context.Context, lf *lockfile.LockFile, opts O
 		if adm == nil {
 			return nil, fmt.Errorf("admission failed for %s@%s: gate returned no decision", sl.Name, sl.Version)
 		}
+		if err := admission.CheckPrerelease(sl.Version, adm); err != nil {
+			return nil, fmt.Errorf("admission failed, nothing was installed: %s: %w", sl.Name, err)
+		}
 		admitted[sl.Name] = adm
 	}
 	opts.admitted = admitted
