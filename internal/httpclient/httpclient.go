@@ -9,10 +9,13 @@
 package httpclient
 
 import (
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"time"
 )
 
@@ -106,4 +109,49 @@ func ReadAllLimitedN(src io.Reader, max int64) ([]byte, error) {
 // IsResponseTooLarge reports whether err is (or wraps) ErrResponseTooLarge.
 func IsResponseTooLarge(err error) bool {
 	return errors.Is(err, ErrResponseTooLarge)
+}
+
+// TLS describes how skpm authenticates a registry and itself to it: CAFile replaces the system roots with the registry's own CA bundle
+// (a private PKI), CertFile/KeyFile are the client certificate and key of a scoped mTLS identity (for example a SkillForge read or publish
+// identity, ADP-E06-R007). Both of CertFile and KeyFile or neither.
+type TLS struct {
+	CAFile, CertFile, KeyFile string
+}
+
+// Empty reports whether no TLS material is configured (New's defaults apply).
+func (t TLS) Empty() bool { return t.CAFile == "" && t.CertFile == "" && t.KeyFile == "" }
+
+// NewTLS is New with the given CA bundle and client identity. Unreadable or invalid material is an error, never a silent fallback to an
+// unauthenticated client; certificate verification is never disabled.
+func NewTLS(t TLS) (*http.Client, error) {
+	c := New()
+	if t.Empty() {
+		return c, nil
+	}
+	if (t.CertFile == "") != (t.KeyFile == "") {
+		return nil, errors.New("httpclient: a client certificate needs both cert_file and key_file")
+	}
+	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
+	if t.CAFile != "" {
+		pem, err := os.ReadFile(t.CAFile)
+		if err != nil {
+			return nil, fmt.Errorf("httpclient: read ca_file: %w", err)
+		}
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(pem) {
+			return nil, fmt.Errorf("httpclient: ca_file %s holds no PEM certificate", t.CAFile)
+		}
+		cfg.RootCAs = pool
+	}
+	if t.CertFile != "" {
+		pair, err := tls.LoadX509KeyPair(t.CertFile, t.KeyFile)
+		if err != nil {
+			return nil, fmt.Errorf("httpclient: load client certificate: %w", err)
+		}
+		cfg.Certificates = []tls.Certificate{pair}
+	}
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.TLSClientConfig = cfg
+	c.Transport = tr
+	return c, nil
 }

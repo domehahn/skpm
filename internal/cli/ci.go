@@ -99,7 +99,10 @@ This mirrors the behavior of 'npm ci' / 'cargo fetch --locked'.`,
 			}
 
 			c := cache.New(cfg.CacheDir)
-			ins := installer.New(c)
+			ins, err := newInstaller(cfg, c)
+			if err != nil {
+				return err
+			}
 
 			workDir, _ := os.Getwd()
 			if target != "" {
