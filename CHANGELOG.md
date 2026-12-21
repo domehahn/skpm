@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased: skillspec pre-release contract v1
+
+* **breaking.** An installed skill version must be strict SemVer 2.0.0 without build metadata or a leading `v` (`SKPM-VERSION-INVALID`);
+  a production install needs a version (`SKPM-VERSION-MISSING`). skillspec `docs/prerelease.md` 1.2: one version names one immutable
+  artifact. Republish affected packages under a new strict version.
+* `VersionDecision` passes the shared skillspec vectors (`internal/admission/testdata/skillspec-prerelease-admission.json`, digest-pinned).
+
 ## Unreleased
 
 ### Changed (version contract: pre-releases only in authorized non-production environments)

@@ -1,0 +1,279 @@
+{
+ "$schema": "../schemas/prerelease-admission-vectors.schema.json",
+ "contract": 1,
+ "production_names": [
+  "production",
+  "prod"
+ ],
+ "vectors": [
+  {
+   "name": "stable in production",
+   "version": "1.2.3",
+   "environment": "production",
+   "authorized": [],
+   "production_mode": false,
+   "expect": "admit"
+  },
+  {
+   "name": "stable in staging without list",
+   "version": "1.2.3",
+   "environment": "staging",
+   "authorized": [],
+   "production_mode": false,
+   "expect": "admit"
+  },
+  {
+   "name": "pre-release in production",
+   "version": "1.2.3-rc.1",
+   "environment": "production",
+   "authorized": [],
+   "production_mode": false,
+   "expect": "prerelease-in-production"
+  },
+  {
+   "name": "pre-release in prod (alias)",
+   "version": "1.2.3-rc.1",
+   "environment": "prod",
+   "authorized": [],
+   "production_mode": false,
+   "expect": "prerelease-in-production"
+  },
+  {
+   "name": "pre-release in Production (case, space)",
+   "version": "1.2.3-rc.1",
+   "environment": " Production ",
+   "authorized": [],
+   "production_mode": false,
+   "expect": "prerelease-in-production"
+  },
+  {
+   "name": "pre-release in production mode under a non-production name",
+   "version": "1.2.3-rc.1",
+   "environment": "staging",
+   "authorized": [
+    "staging"
+   ],
+   "production_mode": true,
+   "expect": "prerelease-in-production"
+  },
+  {
+   "name": "pre-release in authorized staging",
+   "version": "1.2.3-rc.1",
+   "environment": "staging",
+   "authorized": [
+    "staging"
+   ],
+   "production_mode": false,
+   "expect": "admit"
+  },
+  {
+   "name": "pre-release in unauthorized dev",
+   "version": "1.2.3-rc.1",
+   "environment": "dev",
+   "authorized": [
+    "staging"
+   ],
+   "production_mode": false,
+   "expect": "prerelease-not-authorized"
+  },
+  {
+   "name": "pre-release with empty list",
+   "version": "1.2.3-alpha",
+   "environment": "staging",
+   "authorized": [],
+   "production_mode": false,
+   "expect": "prerelease-not-authorized"
+  },
+  {
+   "name": "numeric pre-release identifiers",
+   "version": "1.0.0-0.3.7",
+   "environment": "staging",
+   "authorized": [
+    "staging"
+   ],
+   "production_mode": false,
+   "expect": "admit"
+  },
+  {
+   "name": "leading zero in numeric pre-release",
+   "version": "1.0.0-01",
+   "environment": "staging",
+   "authorized": [
+    "staging"
+   ],
+   "production_mode": false,
+   "expect": "version-invalid"
+  },
+  {
+   "name": "build metadata on stable",
+   "version": "1.2.3+build.4",
+   "environment": "production",
+   "authorized": [],
+   "production_mode": false,
+   "expect": "version-invalid"
+  },
+  {
+   "name": "build metadata on stable outside production",
+   "version": "1.2.3+build.4",
+   "environment": "staging",
+   "authorized": [
+    "staging"
+   ],
+   "production_mode": false,
+   "expect": "version-invalid"
+  },
+  {
+   "name": "build metadata on pre-release",
+   "version": "1.2.3-rc.1+b",
+   "environment": "staging",
+   "authorized": [
+    "staging"
+   ],
+   "production_mode": false,
+   "expect": "version-invalid"
+  },
+  {
+   "name": "leading v",
+   "version": "v1.2.3",
+   "environment": "production",
+   "authorized": [],
+   "production_mode": false,
+   "expect": "version-invalid"
+  },
+  {
+   "name": "two components",
+   "version": "1.2",
+   "environment": "staging",
+   "authorized": [],
+   "production_mode": false,
+   "expect": "version-invalid"
+  },
+  {
+   "name": "leading zero in core",
+   "version": "01.2.3",
+   "environment": "staging",
+   "authorized": [],
+   "production_mode": false,
+   "expect": "version-invalid"
+  },
+  {
+   "name": "surrounding whitespace",
+   "version": " 1.2.3",
+   "environment": "staging",
+   "authorized": [],
+   "production_mode": false,
+   "expect": "version-invalid"
+  },
+  {
+   "name": "empty pre-release identifier",
+   "version": "1.2.3-rc..1",
+   "environment": "staging",
+   "authorized": [
+    "staging"
+   ],
+   "production_mode": false,
+   "expect": "version-invalid"
+  },
+  {
+   "name": "missing version in production",
+   "version": null,
+   "environment": "production",
+   "authorized": [],
+   "production_mode": false,
+   "expect": "version-missing"
+  },
+  {
+   "name": "missing version in production mode",
+   "version": "",
+   "environment": "staging",
+   "authorized": [],
+   "production_mode": true,
+   "expect": "version-missing"
+  },
+  {
+   "name": "missing version outside production",
+   "version": null,
+   "environment": "staging",
+   "authorized": [],
+   "production_mode": false,
+   "expect": "admit"
+  },
+  {
+   "name": "list names production",
+   "version": "1.2.3",
+   "environment": "staging",
+   "authorized": [
+    "staging",
+    "production"
+   ],
+   "production_mode": false,
+   "expect": "config-production-authorized"
+  },
+  {
+   "name": "list names prod",
+   "version": "1.2.3-rc.1",
+   "environment": "staging",
+   "authorized": [
+    "prod"
+   ],
+   "production_mode": false,
+   "expect": "config-production-authorized"
+  },
+  {
+   "name": "signed version matches",
+   "version": "1.2.3",
+   "environment": "production",
+   "authorized": [],
+   "production_mode": false,
+   "expect": "admit",
+   "signed_version": "1.2.3"
+  },
+  {
+   "name": "signed version differs",
+   "version": "1.2.3",
+   "environment": "production",
+   "authorized": [],
+   "production_mode": false,
+   "expect": "evidence-version-mismatch",
+   "signed_version": "1.2.4"
+  },
+  {
+   "name": "signed version differs only in pre-release",
+   "version": "1.2.3-rc.2",
+   "environment": "staging",
+   "authorized": [
+    "staging"
+   ],
+   "production_mode": false,
+   "expect": "evidence-version-mismatch",
+   "signed_version": "1.2.3-rc.1"
+  },
+  {
+   "name": "signed version required and absent",
+   "version": "1.2.3",
+   "environment": "production",
+   "authorized": [],
+   "production_mode": false,
+   "expect": "evidence-version-unsigned",
+   "require_signed_version": true
+  },
+  {
+   "name": "signed version required and present",
+   "version": "1.2.3",
+   "environment": "production",
+   "authorized": [],
+   "production_mode": false,
+   "expect": "admit",
+   "signed_version": "1.2.3",
+   "require_signed_version": true
+  },
+  {
+   "name": "unsigned and not required",
+   "version": "1.2.3",
+   "environment": "production",
+   "authorized": [],
+   "production_mode": false,
+   "expect": "admit"
+  }
+ ]
+}
