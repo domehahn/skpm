@@ -111,7 +111,7 @@ Examples:
 			// top-level directory containing SKILL.md), not by a shared-prefix heuristic, so the installed tree has the admitted tree digest.
 			entry := lockfile.SkillLock{Name: sy.Name, Version: sy.Version, Source: "local", DownloadURL: zipPath, SHA256: sha, PackageType: "zip",
 				CompatibleWith: plats, InstalledTo: installPaths}
-			tree, err := installAdmitted(cmd, cache.New(cfg.CacheDir), entry, adm, workDir)
+			tree, err := installAdmitted(cmd, cfg, cache.New(cfg.CacheDir), entry, adm, workDir)
 			if err != nil {
 				return err
 			}

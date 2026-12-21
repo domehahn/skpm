@@ -151,7 +151,7 @@ For skills without a release tag, use --ref to download from a branch or commit:
 			}
 			if shouldInstall {
 				workDir, _ := os.Getwd()
-				tree, err := installAdmitted(cmd, c, entry, adm, workDir)
+				tree, err := installAdmitted(cmd, cfg, c, entry, adm, workDir)
 				if err != nil {
 					return err
 				}
@@ -575,8 +575,12 @@ func (p preAdmitted) Admit(context.Context, admission.Subject) (*admission.Admit
 // installAdmitted installs one admitted package through the verifying installer (tree digest checked against the decision and evidence,
 // symlinks and unsafe members refused, rollback on mismatch, marker outside the tree). It returns the verified tree digest ("" when no
 // verified source binds one).
-func installAdmitted(cmd *cobra.Command, c *cache.Cache, sl lockfile.SkillLock, adm *admission.Admitted, workDir string) (string, error) {
-	res, err := installer.New(c).Install(cmd.Context(), &lockfile.LockFile{Version: 1, Skills: []lockfile.SkillLock{sl}},
+func installAdmitted(cmd *cobra.Command, cfg *config.Config, c *cache.Cache, sl lockfile.SkillLock, adm *admission.Admitted, workDir string) (string, error) {
+	ins, err := newInstaller(cfg, c)
+	if err != nil {
+		return "", err
+	}
+	res, err := ins.Install(cmd.Context(), &lockfile.LockFile{Version: 1, Skills: []lockfile.SkillLock{sl}},
 		installer.Options{WorkDir: workDir, Concurrency: 1, Admission: preAdmitted{adm: adm}})
 	if err != nil {
 		if strings.Contains(err.Error(), "SHA256 mismatch") || strings.Contains(err.Error(), "tree digest") || strings.Contains(err.Error(), "refused") {

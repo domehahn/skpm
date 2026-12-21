@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased: mTLS client identities towards a registry
+
+* A `skillforge` or `generic-http` registry may set `tls.ca_file` (the registry's CA bundle, replaces the system roots) and
+  `tls.cert_file` / `tls.key_file` (a scoped mTLS client identity, e.g. a SkillForge read or publish identity). skpm presents that identity
+  for resolve, pull and publish **and** for `install`/`ci`/`add` downloads of skills locked from that registry. Invalid material, a
+  certificate without its key, or a certificate over `http://` is a configuration error; there is no fallback to an unauthenticated
+  client, and `insecure_skip_verify` is never honoured. Tests: `tests/unit/registry/mtls_test.go`.
+
 ## Unreleased: skillspec pre-release contract v1
 
 * **breaking.** An installed skill version must be strict SemVer 2.0.0 without build metadata or a leading `v` (`SKPM-VERSION-INVALID`);

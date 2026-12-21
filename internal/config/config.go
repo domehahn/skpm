@@ -47,8 +47,11 @@ type AuthConfig struct {
 }
 
 type TLSConfig struct {
-	InsecureSkipVerify bool   `yaml:"insecure_skip_verify,omitempty"`
-	CAFile             string `yaml:"ca_file,omitempty"`
+	InsecureSkipVerify bool   `yaml:"insecure_skip_verify,omitempty"` // never honoured: certificate verification is not disabled
+	CAFile             string `yaml:"ca_file,omitempty"`              // the registry's CA bundle (replaces the system roots)
+	// CertFile and KeyFile: the client certificate and key of a scoped mTLS identity towards the registry (ADP-E06-R007).
+	CertFile string `yaml:"cert_file,omitempty"`
+	KeyFile  string `yaml:"key_file,omitempty"`
 }
 
 type Config struct {

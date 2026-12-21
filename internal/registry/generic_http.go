@@ -18,11 +18,34 @@ import (
 
 func init() {
 	Register("generic-http", func(name string, rc config.RegistryConfig) (Registry, error) {
-		return NewGenericHTTPRegistry(name, rc), nil
+		return withTLS(NewGenericHTTPRegistry(name, rc), name, rc)
 	})
 	Register("skillforge", func(name string, rc config.RegistryConfig) (Registry, error) {
-		return NewSkillForgeRegistry(name, rc), nil
+		return withTLS(NewSkillForgeRegistry(name, rc), name, rc)
 	})
+}
+
+// ClientFor is the HTTP client of a registry config: its CA bundle and its mTLS client identity (tls.ca_file, tls.cert_file, tls.key_file),
+// or the default client when none is configured. A client certificate is only sent over https; invalid material is an error.
+func ClientFor(name string, rc config.RegistryConfig) (*http.Client, error) {
+	t := httpclient.TLS{CAFile: rc.TLS.CAFile, CertFile: rc.TLS.CertFile, KeyFile: rc.TLS.KeyFile}
+	if t.CertFile != "" && !strings.HasPrefix(strings.ToLower(rc.URL), "https://") {
+		return nil, fmt.Errorf("registry %q: a client certificate (tls.cert_file) needs an https url, got %q", name, rc.URL)
+	}
+	c, err := httpclient.NewTLS(t)
+	if err != nil {
+		return nil, fmt.Errorf("registry %q: %w", name, err)
+	}
+	return c, nil
+}
+
+func withTLS(r *GenericHTTPRegistry, name string, rc config.RegistryConfig) (Registry, error) {
+	c, err := ClientFor(name, rc)
+	if err != nil {
+		return nil, err
+	}
+	r.client = c
+	return r, nil
 }
 
 type GenericHTTPRegistry struct {

@@ -80,6 +80,18 @@ func (r *Result) addSkipped(name string) {
 
 type Installer struct {
 	cache *cache.Cache
+	// clients: the HTTP client per lockfile source (registry name) for lockfile-URL downloads, e.g. a registry that requires an mTLS
+	// client identity (registry.ClientFor). A source without one uses the default client.
+	clients map[string]*http.Client
+}
+
+// WithSourceClient makes downloads of skills locked from source use client.
+func (ins *Installer) WithSourceClient(source string, client *http.Client) *Installer {
+	if ins.clients == nil {
+		ins.clients = map[string]*http.Client{}
+	}
+	ins.clients[source] = client
+	return ins
 }
 
 func New(c *cache.Cache) *Installer {
@@ -490,7 +502,7 @@ func (ins *Installer) ensureCached(ctx context.Context, sl lockfile.SkillLock) (
 		return ins.cache.Path(sl.SHA256), true, nil
 	}
 
-	reg := buildRegistryFromLock(sl)
+	reg := buildRegistryFromLock(sl, ins.clients[sl.Source])
 	artifact := &registry.ResolvedArtifact{
 		Name:        sl.Name,
 		Version:     sl.Version,
@@ -539,15 +551,18 @@ func (ins *Installer) ensureCached(ctx context.Context, sl lockfile.SkillLock) (
 	return finalPath, false, nil
 }
 
-func buildRegistryFromLock(sl lockfile.SkillLock) registry.Registry {
+func buildRegistryFromLock(sl lockfile.SkillLock, client *http.Client) registry.Registry {
 	if sl.Source == "local" {
 		return registry.NewLocalRegistry(filepath.Dir(sl.DownloadURL))
 	}
-	return &httpRegistry{}
+	if client == nil {
+		client = sharedHTTPClient
+	}
+	return &httpRegistry{client: client}
 }
 
 // httpRegistry downloads directly from an artifact's DownloadURL via HTTP(S).
-type httpRegistry struct{}
+type httpRegistry struct{ client *http.Client }
 
 func (u *httpRegistry) Type() string { return "http" }
 
@@ -566,7 +581,7 @@ func (u *httpRegistry) Download(ctx context.Context, artifact *registry.Resolved
 	if err != nil {
 		return err
 	}
-	resp, err := sharedHTTPClient.Do(req)
+	resp, err := u.client.Do(req)
 	if err != nil {
 		return fmt.Errorf("download %s: %w", artifact.DownloadURL, err)
 	}
