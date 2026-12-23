@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased: Verified Evaluation from SkillForge
+
+* Admission with a `skillforge` source now also forwards skeval's Verified Evaluation (`current.evaluation` of the evidence index,
+  SkillForge evidence type `evaluation`) to skgate, fetched by the announced digest and checked against that digest and the DSSE payload
+  type `application/vnd.skeval.verified-evaluation.v1+json`, exactly like the provenance. A replaced or mistyped envelope is refused; an
+  index without one forwards none (skgate then DENYs under `require_evaluation`). Tests: `internal/cli/admit_supporting_test.go`.
+
 ## Unreleased: mTLS client identities towards a registry
 
 * A `skillforge` or `generic-http` registry may set `tls.ca_file` (the registry's CA bundle, replaces the system roots) and

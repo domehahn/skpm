@@ -109,8 +109,8 @@ func (f forgeEvidence) Evidence(ctx context.Context, s admission.Subject) (json.
 
 // Bundle implements admission.BundleProvider: the evidence as Evidence delivers it, plus the signed provenance the same registry holds for the
 // same version (current.provenance of the evidence index), fetched by digest and checked against that digest. A registry without an evidence
-// index forwards no provenance; skgate then refuses under a policy that requires one (fail closed). The Verified Evaluation has no registry
-// transport in the skillspec registry API yet and is not delivered by this source.
+// index forwards no provenance; skgate then refuses under a policy that requires one (fail closed). The Verified Evaluation is delivered the
+// same way when the index announces one (current.evaluation, SkillForge >= 0553665a).
 func (f forgeEvidence) Bundle(ctx context.Context, s admission.Subject) (json.RawMessage, admission.Supporting, error) {
 	ev, err := f.Evidence(ctx, s)
 	if err != nil {
@@ -137,21 +137,41 @@ func (f forgeEvidence) Bundle(ctx context.Context, s admission.Subject) (json.Ra
 		}
 		return nil, admission.Supporting{}, wrapForgeErr(err)
 	}
-	var sup admission.Supporting
-	if d := refs["provenance"]; d != "" {
-		body, err := er.FetchEvidence(ctx, vref, d)
-		if err != nil {
-			return nil, admission.Supporting{}, wrapForgeErr(err)
-		}
-		if err := admission.VerifyDigest(body, d); err != nil {
-			return nil, admission.Supporting{}, fmt.Errorf("provenance delivered for %s is refused: %w", s, err)
-		}
-		if err := admission.ValidateSupportingEnvelope(body, admission.ProvenancePayloadType); err != nil {
-			return nil, admission.Supporting{}, fmt.Errorf("provenance delivered for %s is refused: %w", s, err)
-		}
-		sup.Provenance = json.RawMessage(body)
+	sup, err := fetchSupporting(ctx, er, vref, refs, s)
+	if err != nil {
+		return nil, admission.Supporting{}, err
 	}
 	return ev, sup, nil
+}
+
+// fetchSupporting fetches the supporting envelopes the evidence index announces for one version: the signed provenance (current.provenance)
+// and skeval's Verified Evaluation (current.evaluation, SkillForge evidence type "evaluation"). Each is fetched by the digest the index
+// announced, checked against that digest and against its DSSE payload type, and forwarded unchanged; skgate verifies them against its own
+// trust roots. An index without one forwards none of it (a policy that requires it then DENYs).
+func fetchSupporting(ctx context.Context, er registry.EvidenceRegistry, vref registry.SkillVersionRef, refs map[string]string, s admission.Subject) (admission.Supporting, error) {
+	var sup admission.Supporting
+	for _, item := range []struct {
+		kind, what, payloadType string
+		dst                     *json.RawMessage
+	}{{"provenance", "provenance", admission.ProvenancePayloadType, &sup.Provenance},
+		{"evaluation", "verified evaluation", admission.VerifiedEvaluationPayloadType, &sup.VerifiedEvaluation}} {
+		d := refs[item.kind]
+		if d == "" {
+			continue
+		}
+		body, err := er.FetchEvidence(ctx, vref, d)
+		if err != nil {
+			return admission.Supporting{}, wrapForgeErr(err)
+		}
+		if err := admission.VerifyDigest(body, d); err != nil {
+			return admission.Supporting{}, fmt.Errorf("%s delivered for %s is refused: %w", item.what, s, err)
+		}
+		if err := admission.ValidateSupportingEnvelope(body, item.payloadType); err != nil {
+			return admission.Supporting{}, fmt.Errorf("%s delivered for %s is refused: %w", item.what, s, err)
+		}
+		*item.dst = json.RawMessage(body)
+	}
+	return sup, nil
 }
 
 func wrapForgeErr(err error) error {
