@@ -89,9 +89,12 @@ type ValidationOptions struct {
 // SkillYAML is the parsed representation of a skill.yaml file.
 // Field order defines canonical YAML output order for skpm format.
 type SkillYAML struct {
-	Name           string            `yaml:"name"`
-	Version        string            `yaml:"version"`
-	Description    string            `yaml:"description"`
+	Name        string `yaml:"name"`
+	Version     string `yaml:"version"`
+	Description string `yaml:"description"`
+	// Kind is the artifact kind (kind.go): absent or "skill" for a skill, "hook" for a hook, which then carries the Hook contract.
+	Kind           string            `yaml:"kind,omitempty"`
+	Hook           *HookContract     `yaml:"hook,omitempty"`
 	Namespace      string            `yaml:"namespace,omitempty"`
 	Owners         []string          `yaml:"owners,omitempty"`
 	License        string            `yaml:"license,omitempty"`

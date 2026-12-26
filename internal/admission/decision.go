@@ -69,6 +69,33 @@ type SignedPayload struct {
 	IssuedBy       string        `json:"issued_by"`
 	KeyID          string        `json:"key_id"`
 	RuntimePolicy  runtimePolicy `json:"runtime_policy"`
+	// ArtifactKind is absent for a skill and "hook" for a hook (skgate docs/DECISION_CONTRACT.md "Artifact kind"). Read it through Kind().
+	ArtifactKind string `json:"artifact_kind,omitempty"`
+}
+
+// Artifact kinds of a decision.
+const (
+	KindSkill = "skill"
+	KindHook  = "hook"
+)
+
+// checkArtifactKind accepts the two canonical encodings only: no member (skill) or "hook".
+func checkArtifactKind(wire string) error {
+	if wire != "" && wire != KindHook {
+		return fmt.Errorf("unknown artifact_kind %q (absent means skill, %q means hook)", wire, KindHook)
+	}
+	return nil
+}
+
+// Kind is the artifact kind the decision admits.
+func (p *SignedPayload) Kind() string {
+	if p.ArtifactKind == KindHook {
+		return KindHook
+	}
+	if p.ArtifactKind == "" {
+		return KindSkill
+	}
+	return "invalid:" + p.ArtifactKind
 }
 
 type runtimePolicy struct {
@@ -234,6 +261,9 @@ func VerifyDecision(env Envelope, keys TrustedKeys, now time.Time) (*SignedPaylo
 	if p.RuntimePolicy.ArtifactDigest != p.ArtifactDigest {
 		return nil, errors.New("decision runtime_policy.artifact_digest differs from artifact_digest")
 	}
+	if err := checkArtifactKind(p.ArtifactKind); err != nil {
+		return nil, fmt.Errorf("decision: %w", err)
+	}
 	return &p, nil
 }
 
@@ -304,13 +334,16 @@ func VerifyDecisionV11(env Envelope, keys TrustedKeys, now time.Time, v1 *Signed
 	if p.GateID == "" {
 		return nil, errors.New("decision names no gate")
 	}
+	if err := checkArtifactKind(p.ArtifactKind); err != nil {
+		return nil, err
+	}
 	exp, err := time.Parse(time.RFC3339, p.ExpiresAt)
 	if err != nil || !now.Before(exp) {
 		return nil, errors.New("decision expired or has no valid expires_at")
 	}
 	if v1 != nil {
 		if p.DecisionID != v1.DecisionID || p.Environment != v1.Environment || p.Tenant != v1.Tenant || p.ArtifactDigest != v1.ArtifactDigest ||
-			p.PackageDigest != v1.PackageDigest || p.PolicyDigest != v1.PolicyDigest || p.EvidenceDigest != v1.EvidenceDigest || p.ExpiresAt != v1.ExpiresAt {
+			p.PackageDigest != v1.PackageDigest || p.PolicyDigest != v1.PolicyDigest || p.EvidenceDigest != v1.EvidenceDigest || p.ExpiresAt != v1.ExpiresAt || p.ArtifactKind != v1.ArtifactKind {
 			return nil, errors.New("v1.1 decision differs from the v1 decision")
 		}
 	}

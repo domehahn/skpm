@@ -32,6 +32,9 @@ func decodeSkillMetadata(data []byte) (*SkillYAML, bool, error) {
 		Compatibility struct {
 			Platforms []Platform `yaml:"platforms"`
 		} `yaml:"compatibility"`
+		// The artifact kind and the hook contract are top-level members of the native contract too (skil docs/skill-contract.md).
+		Kind string        `yaml:"kind"`
+		Hook *HookContract `yaml:"hook"`
 	}
 	if err := yaml.Unmarshal(data, &doc); err != nil {
 		return nil, true, err
@@ -42,7 +45,8 @@ func decodeSkillMetadata(data []byte) (*SkillYAML, bool, error) {
 	if _, ambiguous := root["name"]; ambiguous {
 		return nil, true, fmt.Errorf("ambiguous native and legacy metadata")
 	}
-	return &SkillYAML{Name: doc.Skill.Name, Version: doc.Skill.Version, Description: doc.Skill.Description, Entrypoint: doc.Entrypoint, CompatibleWith: doc.Compatibility.Platforms}, true, nil
+	return &SkillYAML{Name: doc.Skill.Name, Version: doc.Skill.Version, Description: doc.Skill.Description, Entrypoint: doc.Entrypoint, CompatibleWith: doc.Compatibility.Platforms,
+		Kind: doc.Kind, Hook: doc.Hook}, true, nil
 }
 
 func (v *StructuredValidator) validateNative(dir string, sy *SkillYAML, res *ValidationResult) {
@@ -56,6 +60,7 @@ func (v *StructuredValidator) validateNative(dir string, sy *SkillYAML, res *Val
 	if ok && version != sy.Version {
 		res.addError("VERSION", "native skill version differs from VERSION", "version_mismatch")
 	}
+	v.validateKind(dir, sy, res)
 	v.validatePlatforms(sy, res)
 	if v.options.Platform != "" && !sy.supportsPlatform(v.options.Platform) {
 		res.addError("skill.yaml", "unsupported platform", "platform_not_compatible")
