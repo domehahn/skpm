@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased: artifact kind `hook`
+
+* `skill.yaml` may declare `kind: skill` (the default when absent) or `kind: hook` with the `hook` contract (`events`, `input_contracts`,
+  `output_contract`, `command`, `timeout_seconds`; skillspec `docs/artifact-kinds.md`, decision D3). `skpm validate` and `skpm package`
+  accept a hook package whose contract is complete and whose `command[0]` is a regular file of the package (clean relative path, no link).
+  The native skil contract form carries the same two members.
+* Kind errors are errors in every validation profile: `hook` without `kind: hook`, `kind: hook` without `hook`, an unknown kind, a
+  malformed contract, unknown members in `hook`, a repeated `kind`. Before, the default profile ignored `kind`/`hook` (the package was
+  treated as a skill) and the strict profile refused them as unknown fields.
+* skpm installs skills only. `skpm install` refuses, before anything is written, a package that declares a hook in any of its contract
+  files (`skill.yaml`, `skill.yml`, `skil.yaml`, `skil.yml`, `.skil/contract.yaml`) or whose kind cannot be read unambiguously
+  (`installer.ErrNotASkill`); `skpm link` refuses a hook directory.
+* Admission: the decision's signed `artifact_kind` (absent for a skill, `"hook"` for a hook, skgate `docs/DECISION_CONTRACT.md`) is
+  verified in the v1 and v1.1 envelopes; any other value, a v1.1 envelope naming another kind, or a response member that differs from the
+  signed one is refused. A decision that admits the package as a hook is refused for a skill install.
+* `skpm format` keeps `kind` and `hook` (they were dropped as unknown members before).
+* Tests: `tests/unit/skill/artifact_kind_test.go`, `tests/unit/admission/artifact_kind_test.go`, `internal/installer/artifact_kind_test.go`.
+
 ## Unreleased: Verified Evaluation from SkillForge
 
 * Admission with a `skillforge` source now also forwards skeval's Verified Evaluation (`current.evaluation` of the evidence index,

@@ -148,3 +148,15 @@ still validly signed registry that trusts it again is refused as a rollback. Non
 Revocation of evidence, of a signer key or of a package is also checked online at every `install`/`ci`: SkillForge refuses a revoked/withdrawn version at
 resolution (and flags it in its version listing), and skgate answers `revoked` on the decision status for revoked packages, evidence and keys, which
 refuses and purges the cached package.
+
+## Artifact kind
+
+skgate signs the kind of the admitted package into the decision (`artifact_kind`: absent for a skill, `"hook"` for a hook; skillspec
+`docs/artifact-kinds.md`). skpm admits packages in order to install them as skills:
+
+- a decision whose signed `artifact_kind` is `"hook"` is refused for an install, although it is a valid ALLOW;
+- any other value of the member, a v1.1 envelope that names another kind than the v1 envelope, or an unsigned response member that differs
+  from the signed one is refused;
+- independently of the decision, the installer reads the kind from every contract file of the verified package tree and refuses a hook or
+  an ambiguous kind before it writes anything.
+

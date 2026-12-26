@@ -277,6 +277,8 @@ type wireDecision struct {
 	ApprovalDigests        []string `json:"approval_digests,omitempty"`
 	ApproverKeyIDs         []string `json:"approver_key_ids,omitempty"`
 	EvidenceKeyID          string   `json:"evidence_key_id,omitempty"`
+	// ArtifactKind repeats the signed artifact_kind ("hook"; absent for a skill). It is cross-checked against the signed payload.
+	ArtifactKind string `json:"artifact_kind,omitempty"`
 	// SignedDecisionV11 is the Decision Contract v1.1 envelope (same decision key, own payload type). When present it is verified as
 	// strictly as the v1 envelope and must describe the same decision; a tampered or inconsistent v1.1 envelope refuses the admission.
 	SignedDecisionV11 *Envelope `json:"signed_decision_v1_1,omitempty"`
@@ -374,6 +376,13 @@ func (c *Client) EvaluateWith(ctx context.Context, s Subject, environment string
 	}
 	if out.DecisionID != p.DecisionID {
 		return nil, errors.New("decision_id of the response differs from the signed decision_id")
+	}
+	if out.ArtifactKind != p.ArtifactKind {
+		return nil, errors.New("artifact_kind of the response differs from the signed artifact_kind")
+	}
+	// skpm admits packages in order to install them as skills. A decision that admits the package as a hook authorizes no skill install.
+	if p.Kind() != KindSkill {
+		return nil, &RefusedError{Msg: fmt.Sprintf("admission refused %s: the gate admitted it as a %s, and skpm installs skills only (a hook is executed by an admitted hook runner, never installed as a skill)", s, p.Kind())}
 	}
 	if out.Subject.Digest != s.FullDigest() {
 		return nil, errors.New("response subject digest differs from the requested digest")

@@ -89,6 +89,7 @@ func (v *StructuredValidator) Validate(_ context.Context, dir string) (*Validati
 		if skillYAML.Version != version {
 			res.addError("skill.yaml", fmt.Sprintf("version %q does not match VERSION file %q", skillYAML.Version, version), "version_mismatch")
 		}
+		v.validateKind(dir, skillYAML, res)
 		v.validatePlatforms(skillYAML, res)
 		if v.options.Platform != "" && !skillYAML.supportsPlatform(v.options.Platform) {
 			res.addError("skill.yaml", fmt.Sprintf("skill is not compatible with platform %q", v.options.Platform), "platform_not_compatible")
@@ -147,6 +148,7 @@ var knownSkillYAMLFields = map[string]bool{
 	"namespace": true, "owners": true, "license": true,
 	"entrypoint": true, "tags": true, "compatible_with": true,
 	"security": true, "metadata": true,
+	"kind": true, "hook": true,
 }
 
 func (v *StructuredValidator) validateSkillYAML(dir string, res *ValidationResult) (*SkillYAML, bool) {
@@ -182,6 +184,30 @@ func (v *StructuredValidator) validateSkillYAML(dir string, res *ValidationResul
 
 // skillYAMLToSpec converts a SkillYAML to the spec.Skill type expected by sklib.
 // Entrypoint is normalized to the default ("SKILL.md") when omitted, matching spec semantics.
+// validateKind applies the artifact-kind rules (kind.go) in every profile, for both manifest forms. The raw manifest is read a second time
+// by ManifestKind because the struct decoder ignores unknown members of `hook`.
+func (v *StructuredValidator) validateKind(dir string, sy *SkillYAML, res *ValidationResult) {
+	issues := ValidateKind(sy)
+	for _, i := range issues {
+		res.addError("skill.yaml", i.Message, i.Code)
+	}
+	if len(issues) > 0 {
+		return
+	}
+	if i := hookExecutableIssue(dir, sy); i != nil {
+		res.addError("skill.yaml", i.Message, i.Code)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "skill.yaml"))
+	if err != nil {
+		return
+	}
+	if kind, err := ManifestKind(data); err != nil {
+		res.addError("skill.yaml", err.Error(), "invalid_kind")
+	} else if kind != sy.ArtifactKind() {
+		res.addError("skill.yaml", fmt.Sprintf("the manifest reads as kind %s and as kind %s", kind, sy.ArtifactKind()), "invalid_kind")
+	}
+}
+
 func skillYAMLToSpec(sy *SkillYAML) spec.Skill {
 	return spec.Skill{
 		Name:           sy.Name,

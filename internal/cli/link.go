@@ -53,6 +53,9 @@ Run 'skpm unlink <name>' to remove the link.`,
 			if sy.Name == "" {
 				return &UserError{Message: "skill.yaml must declare a name"}
 			}
+			if kind := sy.ArtifactKind(); kind != skill.KindSkill {
+				return &UserError{Message: fmt.Sprintf("%s is a %s package: skpm links and installs skills only (a hook is executed by an admitted hook runner)", sy.Name, kind)}
+			}
 
 			plats := sy.CompatibleWith
 			if len(platforms) > 0 {
@@ -221,6 +224,10 @@ func readSkillYAML(dir string) (*skill.SkillYAML, error) {
 	var sy skill.SkillYAML
 	if err := yaml.Unmarshal(data, &sy); err != nil {
 		return nil, &UserError{Message: fmt.Sprintf("parse %s/skill.yaml: %v", dir, err)}
+	}
+	// The artifact kind is never guessed: a manifest whose kind is unknown or ambiguous is not read as a skill.
+	if _, err := skill.ManifestKind(data); err != nil {
+		return nil, &UserError{Message: fmt.Sprintf("%s/skill.yaml: %v", dir, err)}
 	}
 	return &sy, nil
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/domehahn/skpm/v2/internal/httpclient"
 	"github.com/domehahn/skpm/v2/internal/lockfile"
 	"github.com/domehahn/skpm/v2/internal/registry"
+	"github.com/domehahn/skpm/v2/internal/skill"
 	"github.com/domehahn/skpm/v2/internal/treedigest"
 	"golang.org/x/sync/errgroup"
 )
@@ -312,6 +313,11 @@ func (ins *Installer) installOne(ctx context.Context, sl lockfile.SkillLock, opt
 	if err != nil {
 		return nil, nil, integrity(fmt.Errorf("skill %s: package refused: %w", sl.Name, err))
 	}
+	// skpm installs skills. A hook package is never materialized into a skill directory, whatever admitted it; a package whose kind cannot be
+	// read unambiguously is refused the same way. Checked before anything is written.
+	if err := refuseNonSkill(sl.Name, tree); err != nil {
+		return nil, nil, err
+	}
 	exp, err := expectedTreeDigests(sl, adm)
 	if err != nil {
 		return nil, nil, fmt.Errorf("skill %s: %w", sl.Name, err)
@@ -362,6 +368,27 @@ func (ins *Installer) installOne(ctx context.Context, sl lockfile.SkillLock, opt
 		result.addInstalled(sl.Name)
 	}
 	return done, &marker, nil
+}
+
+// ErrNotASkill marks a package that is refused because it is not (unambiguously) a skill.
+var ErrNotASkill = errors.New("package is not a skill")
+
+// refuseNonSkill reads the artifact kind from every contract file of the validated tree (skillspec docs/artifact-kinds.md).
+func refuseNonSkill(name string, tree *treedigest.Tree) error {
+	manifests := map[string][]byte{}
+	for _, f := range tree.Files {
+		if skill.IsManifestName(f.Path) {
+			manifests[f.Path] = f.Data
+		}
+	}
+	kind, err := skill.PackageKind(manifests)
+	if err != nil {
+		return fmt.Errorf("skill %s: %w: %w", name, ErrNotASkill, err)
+	}
+	if kind != skill.KindSkill {
+		return fmt.Errorf("skill %s: %w: it declares kind %s; a %s is executed by an admitted hook runner and is never installed as a skill", name, ErrNotASkill, kind, kind)
+	}
+	return nil
 }
 
 func readLimited(path string, max int64) ([]byte, error) {

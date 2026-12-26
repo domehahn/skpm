@@ -287,7 +287,7 @@ type evRisk struct {
 func evidenceEnvelope(t *testing.T, k dsseKey, name, version, shaHex, tree string) []byte {
 	t.Helper()
 	issued := time.Now().UTC().Add(-time.Minute).Truncate(time.Second)
-	subject := evSubject{Digest: "sha256:" + shaHex, ArtifactType: "skill", Name: name, Version: version, TreeDigest: tree}
+	subject := evSubject{Digest: "sha256:" + shaHex, ArtifactType: "skill-package", Name: name, Version: version, TreeDigest: tree}
 	scan := evScan{Status: "PASS", Verdict: "CLEAR"}
 	verification := evVerification{DeclaredVsObservedMatch: true, Mismatches: []string{}}
 	assurance := evAssurance{ClosureState: "SAFE", CompletenessClassification: "complete", CompletionRatio: 1}
